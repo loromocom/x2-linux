@@ -1,0 +1,80 @@
+#!/bin/sh
+# x2-hib-quiesce down|up: detach drivers before a hibernation, attach after.
+# Installed as /usr/local/sbin/x2-hib-quiesce by setup-hardware.sh (step 17).
+# The kernel that starts the tablet before a resume has drivers for only part
+# of the hardware and leaves the rest switched off; the restored system takes
+# every clock and supply for being as it left them. "down" detaches the
+# drivers of the devices the start-up kernel does not know (Wi-Fi with its
+# radio processor, Bluetooth, sound, video codec, thermal and PMIC sensors,
+# motion sensors, TPM, tracing), so that the restored system expects them off;
+# "up" attaches them again. "down" is run by systemd-hibernate.service before
+# the session is frozen, "up" by the sleep hook after the resume (or after a
+# hibernation that did not happen). Log: /var/log/x2-hib-quiesce.log.
+ST=/run/x2-hib-quiesce
+LOG=/var/log/x2-hib-quiesce.log
+# 18 Dec, first working resume: with all of these detached.
+#MODS="ath10k_snoc hci_uart snd_soc_sc7180 snd_soc_lpass_sc7180 venus_dec venus_enc venus_core qcom_spmi_adc_tm5 qcom_spmi_temp_alarm qcom_spmi_adc5 qcom_tsens cros_ec_sensors tpm_tis_spi icc_bwmon coresight_tmc coresight_stm coresight_funnel coresight_replicator qcom_stats"
+# With only ath10k_snoc, hci_uart and venus detached the resume hangs (18 Dec).
+# Sound (snd_soc_*) and the thermal sensors (qcom_tsens) cannot be attached
+# again once detached, so they stay attached and their drivers are loaded by
+# the start-up kernel as well (setup-hardware.sh, step 17), like the GPU's
+# firmware. Everything else that the start-up kernel lacks is detached.
+# The video codec (venus_*) is not on the list: its driver does not survive
+# being detached and attached three times in one session (NULL pointer in
+# venus_add_dynamic_nodes), so its modules are not loaded at all on this
+# tablet (/etc/modprobe.d/x2-no-venus.conf, setup-hardware.sh step 17).
+MODS="${X2_HIB_MODS:-ath10k_snoc hci_uart qcom_spmi_adc_tm5 qcom_spmi_temp_alarm qcom_spmi_adc5 cros_ec_sensors tpm_tis_spi icc_bwmon qcom_stats}"
+say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> $LOG; }
+# One write to sysfs, given up after 10 s so that a stuck driver cannot hold
+# the hibernation (or the wake) for ever.
+put() { timeout 10 sh -c 'echo "$1" > "$2"' sh "$1" "$2" 2>>$LOG; }
+case "$1" in
+down)
+    # Already down (a second call would lose the list of what to attach again).
+    [ -e $ST/bound ] && exit 0
+    mkdir -p $ST; : > $ST/bound
+    say "down: start"
+    if systemctl is-active --quiet bluetooth; then : > $ST/bluetooth; timeout 15 systemctl stop bluetooth; fi
+    for m in $MODS; do
+        for d in /sys/module/$m/drivers/*; do
+            [ -d "$d" ] || continue
+            for l in "$d"/*; do
+                [ -L "$l" ] || continue
+                n=${l##*/}; [ "$n" = module ] && continue
+                if put "$n" "$d/unbind"; then echo "$(readlink -f "$d") $n" >> $ST/bound; say "  unbound $n (${d##*/})"
+                else say "  FAILED to unbind $n (${d##*/})"; fi
+            done
+        done
+    done
+    for r in /sys/class/remoteproc/*; do
+        [ "$(cat $r/state 2>/dev/null)" = running ] || continue
+        if put stop $r/state; then echo $r >> $ST/rproc; say "  stopped $(cat $r/name)"
+        else say "  FAILED to stop $(cat $r/name)"; fi
+    done
+    say "down: done"
+    ;;
+up)
+    [ -d $ST ] || exit 0
+    say "up: start"
+    if [ -s $ST/rproc ]; then
+        while read -r r; do put start $r/state && say "  started $(cat $r/name)" || say "  FAILED to start $r"; done < $ST/rproc
+    fi
+    if [ -s $ST/bound ]; then
+        # the last detached is attached first
+        sed '1!G;h;$!d' $ST/bound | while read -r d n; do
+            # Not attached again (tried on the running system 18 Dec): attaching
+            # the thermal sensors again crashes in the kernel (CFI failure in
+            # tsens_probe), and the sound controller cannot be attached again
+            # (its interrupt can no longer be mapped). They stay off until the
+            # next restart.
+            case "$d" in *qcom-tsens|*sc7180-lpass-cpu|*msm-snd-sc7180) say "  left detached: $n"; continue ;; esac
+            put "$n" "$d/bind" && say "  bound $n" || say "  FAILED to bind $n (${d##*/})"
+        done
+    fi
+    [ -e $ST/bluetooth ] && timeout 15 systemctl start bluetooth
+    rm -rf $ST
+    say "up: done"
+    ;;
+*) echo "usage: x2-hib-quiesce down|up" >&2; exit 2 ;;
+esac
+exit 0

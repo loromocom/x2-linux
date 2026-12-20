@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""x2-appmenu: a program's menu bar as a labwc menu.
+
+Installed as /usr/local/bin/x2-appmenu by setup-lxqt.sh (step 8e). labwc runs
+"x2-appmenu menu" when the menu button (three lines) in a title bar is tapped
+and shows what it prints. The window menu (minimise, close, ...) is not part
+of it: that stays on the application icon next to the button. Qt programs using the x2lxqt theme plugin keep no menu
+row of their own; they publish their menus on the session bus instead
+(com.canonical.dbusmenu at /MenuBar/<n>), and this script reads them there.
+
+  x2-appmenu menu                              menu of the focused window
+  x2-appmenu menu --conn C --path P --id N     contents of one submenu
+  x2-appmenu click C P ID                      choose an item
+
+A program without a published menu (Firefox, GTK programs, anything started
+while x2-appmenu-name.service was not running) gets one line, "(No menus)".
+"""
+import os
+import subprocess
+import sys
+from xml.sax.saxutils import escape
+
+SELF = "x2-appmenu"
+TIMEOUT_MS = 1000
+MARKS = {("checkmark", 1): "☑ ", ("checkmark", 0): "☐ ",
+         ("radio", 1): "◉ ", ("radio", 0): "○ "}
+
+
+# ---- pure part (unit-tested in test_x2_appmenu.py) -------------------------
+
+def quoteattr(s):
+    """An XML attribute value, always in double quotes. Control characters
+    are not allowed in XML at all: tabs and newlines become spaces, the rest
+    are dropped."""
+    s = "".join(" " if c in "\t\n\r" else c for c in s if c >= " " or c in "\t\n\r")
+    return '"%s"' % escape(s, {'"': "&quot;"})
+
+
+def clean_label(s):
+    """Drop the keyboard-mnemonic underscores: "_New" -> "New", "a__b" -> "a_b"."""
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "_":
+            if i + 1 < len(s) and s[i + 1] == "_":
+                out.append("_")
+                i += 1
+        else:
+            out.append(s[i])
+        i += 1
+    return "".join(out)
+
+
+def _children_xml(children, conn, path, indent):
+    """labwc XML for a list of dbusmenu nodes (id, properties, children)."""
+    pad, lines = "  " * indent, []
+    for id_, props, kids in children:
+        if not props.get("visible", True):
+            continue
+        if props.get("type") == "separator":
+            if lines and lines[-1] != pad + "<separator />":
+                lines.append(pad + "<separator />")
+            continue
+        label = clean_label(str(props.get("label", "")))
+        if not label:
+            continue
+        if not props.get("enabled", True):
+            # labwc cannot grey an item out: show it in brackets, with no action.
+            lines.append(pad + "<item label=%s />" % quoteattr("(%s)" % label))
+        elif props.get("children-display") == "submenu":
+            if kids:
+                lines.append(pad + '<menu id="x2am-%d" label=%s>' % (id_, quoteattr(label)))
+                lines.append(_children_xml(kids, conn, path, indent + 1) or pad + "  <separator />")
+                lines.append(pad + "</menu>")
+            else:
+                # Filled by the program only when opened: ask again at that moment.
+                cmd = "%s menu --conn %s --path %s --id %d" % (SELF, conn, path, id_)
+                lines.append(pad + '<menu id="x2am-%d" label=%s execute=%s />' % (id_, quoteattr(label), quoteattr(cmd)))
+        else:
+            mark = MARKS.get((props.get("toggle-type"), 1 if props.get("toggle-state") == 1 else 0), "")
+            cmd = "%s click %s %s %d" % (SELF, conn, path, id_)
+            lines.append(pad + '<item label=%s><action name="Execute" command=%s /></item>'
+                         % (quoteattr(mark + label), quoteattr(cmd)))
+    while lines and lines[-1].strip() == "<separator />":
+        lines.pop()
+    return "\n".join(lines)
+
+
+def to_xml(root, conn, path, top=True):
+    """The whole pipe menu. root is a dbusmenu layout node, or None when the
+    focused program publishes no menu. top=False: one submenu's contents."""
+    body = _children_xml(root[2], conn, path, 1) if root else ""
+    if not body:
+        body = '  <item label=%s />' % quoteattr("(No menus)" if top else "(Empty)")
+    return "<openbox_pipe_menu>\n%s\n</openbox_pipe_menu>\n" % body
+
+
+def _conn_key(conn):
+    return tuple(int(x) if x.isdigit() else 0 for x in conn.lstrip(":").split("."))
+
+
+def _path_number(path):
+    tail = path.rsplit("/", 1)[-1]
+    return int(tail) if tail.isdigit() else 0
+
+
+def pick(candidates):
+    """Of (conn, path, last_active_ms), the menu bar whose window was active
+    most recently; if none says, the newest connection's highest number."""
+    if not candidates:
+        return None
+    best = max(candidates, key=lambda c: (c[2], _conn_key(c[0]), _path_number(c[1])))
+    return best[0], best[1]
+
+
+def app_matches(app_id, comm, exe, plugin_app_id):
+    """Does a process belong to the focused window's app-id? comm and exe are
+    its names under /proc; plugin_app_id is what the x2lxqt plugin in it
+    reports as the program's own app-id ("" if it does not say)."""
+    want = {app_id.lower(), app_id.lower().rsplit(".", 1)[-1]}
+    have = {comm.lower(), exe.lower()}
+    if plugin_app_id:
+        have |= {plugin_app_id.lower(), plugin_app_id.lower().rsplit(".", 1)[-1]}
+    return bool(want & have)
+
+
+# ---- session bus part ------------------------------------------------------
+
+def _bus():
+    from gi.repository import Gio
+    return Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+
+def _call(bus, dest, path, iface, method, args=None):
+    from gi.repository import Gio
+    r = bus.call_sync(dest, path, iface, method, args, None,
+                      Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT_MS, None)
+    return r.unpack() if r is not None else ()
+
+
+def focused_app_id():
+    # wlrctl prints one "app-id: title" line per matching window.
+    out = subprocess.run(["wlrctl", "toplevel", "list", "state:focused"],
+                         capture_output=True, text=True, timeout=2).stdout
+    line = out.split("\n", 1)[0]
+    return line.split(": ", 1)[0].strip() if ": " in line else ""
+
+
+def _menubar_paths(bus, conn):
+    import xml.dom.minidom
+    try:
+        (text,) = _call(bus, conn, "/MenuBar", "org.freedesktop.DBus.Introspectable", "Introspect")
+    except Exception:
+        return []
+    doc = xml.dom.minidom.parseString(text)
+    return ["/MenuBar/" + n.getAttribute("name") for n in doc.documentElement.childNodes
+            if n.nodeType == n.ELEMENT_NODE and n.tagName == "node" and n.getAttribute("name").isdigit()]
+
+
+def _has_plugin(pid):
+    """Only programs that loaded the x2lxqt theme plugin publish menus; asking
+    any other bus connection could block (not all of them answer)."""
+    try:
+        with open("/proc/%d/maps" % pid) as f:
+            return "libqtx2lxqt.so" in f.read()
+    except OSError:
+        return False
+
+
+def _prop(bus, conn, path, name, default):
+    from gi.repository import GLib
+    try:
+        (value,) = _call(bus, conn, path, "org.freedesktop.DBus.Properties", "Get",
+                         GLib.Variant("(ss)", ("eco.x2.AppMenu", name)))
+        return value
+    except Exception:
+        return default
+
+
+def find_menubar(bus, app_id):
+    """(conn, path) of the focused window's menu bar, or None."""
+    from gi.repository import GLib
+    if not app_id:
+        return None
+    dbus = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
+    (names,) = _call(bus, *dbus, "ListNames")
+    candidates, plugin_pids = [], {}
+    for name in names:
+        if not name.startswith(":"):
+            continue
+        try:
+            (pid,) = _call(bus, *dbus, "GetConnectionUnixProcessID", GLib.Variant("(s)", (name,)))
+            if pid not in plugin_pids:
+                plugin_pids[pid] = _has_plugin(pid)
+            if not plugin_pids[pid]:
+                continue
+            with open("/proc/%d/comm" % pid) as f:
+                comm = f.read().strip()
+            exe = os.path.basename(os.readlink("/proc/%d/exe" % pid))
+        except Exception:
+            continue
+        for path in _menubar_paths(bus, name):
+            info = "/X2AppMenu/%d" % _path_number(path)
+            if app_matches(app_id, comm, exe, str(_prop(bus, name, info, "AppId", ""))):
+                candidates.append((name, path, int(_prop(bus, name, info, "LastActive", 0))))
+    return pick(candidates)
+
+
+def layout(bus, conn, path, parent):
+    """The dbusmenu node `parent` with everything below it."""
+    from gi.repository import GLib
+    menu = "com.canonical.dbusmenu"
+    _, node = _call(bus, conn, path, menu, "GetLayout", GLib.Variant("(iias)", (parent, 1, [])))
+    for id_, props, _kids in node[2]:
+        if parent == 0 or props.get("children-display") == "submenu":
+            try:   # lets the program fill menus it builds on demand
+                _call(bus, conn, path, menu, "AboutToShow", GLib.Variant("(i)", (id_,)))
+            except Exception:
+                pass
+    if parent != 0:
+        try:
+            _call(bus, conn, path, menu, "AboutToShow", GLib.Variant("(i)", (parent,)))
+        except Exception:
+            pass
+    _, node = _call(bus, conn, path, menu, "GetLayout", GLib.Variant("(iias)", (parent, -1, [])))
+    return node
+
+
+def cmd_menu(argv):
+    opts = dict(zip(argv[0::2], argv[1::2]))
+    sub = "--id" in opts
+    try:
+        bus = _bus()
+        if sub:
+            conn, path, parent = opts["--conn"], opts["--path"], int(opts["--id"])
+        else:
+            found = find_menubar(bus, focused_app_id())
+            if not found:
+                raise LookupError("no menu bar on the bus for the focused window")
+            conn, path = found
+            parent = 0
+        sys.stdout.write(to_xml(layout(bus, conn, path, parent), conn, path, top=not sub))
+    except Exception as e:
+        if os.environ.get("X2_APPMENU_DEBUG"):
+            print("x2-appmenu: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        sys.stdout.write(to_xml(None, "", "", top=not sub))
+    return 0
+
+
+def cmd_click(argv):
+    from gi.repository import GLib
+    conn, path, id_ = argv[0], argv[1], int(argv[2])
+    try:
+        _call(_bus(), conn, path, "com.canonical.dbusmenu", "Event",
+              GLib.Variant("(isvu)", (id_, "clicked", GLib.Variant("i", 0), 0)))
+    except Exception as e:      # the program may have gone
+        if os.environ.get("X2_APPMENU_DEBUG"):
+            print("x2-appmenu: %s" % e, file=sys.stderr)
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 1 and argv[0] == "menu":
+        return cmd_menu(argv[1:])
+    if len(argv) == 4 and argv[0] == "click":
+        return cmd_click(argv[1:])
+    sys.stderr.write(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

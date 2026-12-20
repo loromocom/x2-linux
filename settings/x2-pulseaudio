@@ -1,0 +1,17 @@
+#!/bin/sh
+# x2-pulseaudio: starts PulseAudio, without the microphone in the sound card's
+# description while the microphone switch is off.
+# Why: "microphone off" (x2-setting mic off) closes the recording device to
+# every user. PulseAudio then could not set the card up at all ("Failed to
+# find a working profile": it wants every device the card's description
+# names), so the next start of PulseAudio had no sound either (found
+# 2026-12-18). While the switch is off this hands PulseAudio a copy of the
+# description (ALSA UCM) with the microphone left out; x2-setting makes the
+# copy at "mic off".
+# /etc/pulse/client.conf.d/50-x2-mic.conf names this as the program that
+# programs start when no PulseAudio is running. Installed as
+# /usr/local/bin/x2-pulseaudio by setup-lxqt.sh.
+if [ -e /etc/udev/rules.d/72-x2-mic-off.rules ] && [ -f /var/lib/x2-ucm2-nomic/ucm.conf ]; then
+    export ALSA_CONFIG_UCM2=/var/lib/x2-ucm2-nomic
+fi
+exec /usr/bin/pulseaudio "$@"

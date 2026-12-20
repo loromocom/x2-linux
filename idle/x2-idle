@@ -1,0 +1,149 @@
+#!/bin/sh
+# x2-idle: switch the display off when idle, at the times set in LXQt's
+# Power Management window (Idle tab, "Turn monitor off": one time on battery,
+# one on the charger).
+#
+# LXQt stores those times but cannot switch the display off under labwc. This
+# helper reads them and has swayidle and wlopm do the work. When the times are
+# changed in the window it starts swayidle again with the new ones, so the
+# window is the only place to set them.
+#
+#   x2-idle          run (labwc's autostart starts it at login)
+#   x2-idle times    print the times in use, in seconds: "battery charger"
+#                    (0 = never)
+#   x2-idle off N    used by swayidle after N seconds idle: display off, if
+#                    N seconds is enough for the present power source
+#   x2-idle on       display on
+#
+# "Display" is every screen that is attached: the built-in one and an external
+# one alike (an external monitor then goes into its own standby).
+#
+# The display stays on while LXQt's "Enable idleness watcher" is unticked or a
+# time shows "Disabled" (the lowest value, stored as 01:00; so the shortest
+# time that switches the display off is 01:01). Any input switches the display
+# back on.
+#
+# Installed as /usr/local/bin/x2-idle by setup-lxqt.sh.
+
+CONF="${X2_IDLE_CONF:-$HOME/.config/lxqt/lxqt-powermanagement.conf}"
+DEFAULT=0       # seconds, if the file or a time is missing: never, as in LXQt
+
+# Seconds for battery and charger. LXQt writes a time as a Qt "variant":
+# @Variant(\0\0\0\xf\0\0\xea`) is type 15 (a time of day) and four bytes of
+# milliseconds, of which LXQt uses the minutes and seconds.
+read_times() {
+    python3 - "$CONF" "$DEFAULT" <<'PY'
+import re, sys
+
+def unescape(s):
+    out, i = bytearray(), 0
+    while i < len(s):
+        c = s[i]
+        if c != "\\":
+            out.append(ord(c) & 0xff); i += 1; continue
+        i += 1
+        if i >= len(s):
+            break
+        c = s[i]
+        if c == "x":
+            m = re.match(r"[0-9a-fA-F]+", s[i + 1:])
+            if m:
+                out.append(int(m.group(0), 16) & 0xff); i += 1 + len(m.group(0)); continue
+            i += 1; continue
+        simple = {"0": 0, "n": 10, "r": 13, "t": 9, "a": 7, "b": 8, "f": 12, "v": 11}
+        if c == "0":
+            m = re.match(r"[0-7]{0,3}", s[i:])
+            out.append(int(m.group(0) or "0", 8) & 0xff); i += len(m.group(0)) or 1; continue
+        out.append(simple.get(c, ord(c) & 0xff)); i += 1
+    return bytes(out)
+
+def seconds(value, default):
+    m = re.match(r'"?@Variant\((.*)\)"?$', value.strip(), re.S)
+    if not m:
+        return default
+    raw = unescape(m.group(1))
+    if len(raw) < 8 or raw[:4] != b"\x00\x00\x00\x0f":
+        return default
+    ms = int.from_bytes(raw[-4:], "big")
+    if ms >= 86400000:              # an invalid (unset) time
+        return default
+    s = (ms // 1000) % 3600         # minutes and seconds, as LXQt reads it
+    return s if s > 60 else 0       # 01:00, the lowest value, is LXQt's "Disabled"
+
+path, default = sys.argv[1], int(sys.argv[2])
+keys = {}
+try:
+    for line in open(path, encoding="latin-1"):
+        if "=" in line:
+            k, v = line.rstrip("\n").split("=", 1)
+            keys[k.strip()] = v
+except OSError:
+    pass
+if keys.get("enableIdlenessWatcher", "true").strip().lower() == "false":
+    print("0 0")
+else:
+    bat = seconds(keys["monitorIdlenessBatteryTime"], default) if "monitorIdlenessBatteryTime" in keys else default
+    ac = seconds(keys["monitorIdlenessACTime"], default) if "monitorIdlenessACTime" in keys else default
+    print(bat, ac)
+PY
+}
+
+on_charger() {
+    for d in /sys/class/power_supply/*; do
+        [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && continue
+        [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && return 0
+    done
+    return 1
+}
+
+case "${1:-}" in
+times)
+    read_times
+    exit 0 ;;
+off)
+    # swayidle runs this at each of the two times. Switch off if the time
+    # reached covers the power source in use now.
+    set -- "$2" $(read_times)
+    if on_charger; then need=$3; else need=$2; fi
+    [ "${need:-0}" -gt 0 ] && [ "$1" -ge "$need" ] && exec wlopm --off '*'
+    exit 0 ;;
+on)
+    exec wlopm --on '*' ;;
+esac
+
+pid=
+stop() {
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+    pid=
+}
+watch=
+trap 'stop; [ -n "$watch" ] && kill "$watch" 2>/dev/null; exit 0' TERM INT HUP
+
+last=
+while :; do
+    now=$(read_times)
+    if [ "$now" != "$last" ]; then
+        stop
+        wlopm --on '*' 2>/dev/null
+        set -- $now
+        bat=${1:-0}; ac=${2:-0}
+        args=
+        for t in $(printf '%s\n' "$bat" "$ac" | sort -n -u); do
+            [ "$t" -gt 0 ] && args="$args timeout $t 'x2-idle off $t' resume 'x2-idle on'"
+        done
+        # Always running, also with no times: it switches the display back on
+        # after a resume from sleep.
+        # "exec", so that the process to stop later is swayidle itself.
+        eval "exec swayidle -w $args after-resume 'x2-idle on'" >/dev/null 2>&1 &
+        pid=$!
+        last=$now
+    fi
+    # Wait until LXQt rewrites its settings file (it replaces the file, so
+    # watch the folder), then look again.
+    # In the background with "wait", so a request to stop is acted on at once.
+    inotifywait -qq -e close_write -e moved_to -e create \
+        --include '/lxqt-powermanagement\.conf$' "$(dirname "$CONF")" 2>/dev/null &
+    watch=$!
+    wait "$watch" || sleep 30
+    sleep 1
+done

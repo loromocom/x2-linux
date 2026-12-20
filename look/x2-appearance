@@ -1,0 +1,114 @@
+#!/bin/sh
+# x2-appearance: one switch between the dark and the light look.
+#   x2-appearance dark|light|toggle     set it
+#   x2-appearance                       print which one is set
+# It sets, for the user who runs it:
+# - Qt programs: the Kvantum theme x2-dark or x2-light (~/.config/Kvantum);
+# - GTK 3: the theme adw-gtk3-dark or adw-gtk3; GTK 4 and Firefox: the
+#   system's colour scheme, which they ask the settings portal for
+#   (xdg-desktop-portal-gtk reads it from gsettings);
+# - labwc: title bars, borders, menus (themerc-override) and the button
+#   pictures (theme x2-dark or x2-light in rc.xml);
+# - the launcher (fuzzel.ini) and the icon theme (breeze-dark or breeze).
+# - LXQt's own parts (panel, its menus, the power menu, notifications): the
+#   LXQt theme x2-dark or x2-light (look/x2-lxqt-light.py makes the light one).
+# Windows that are open: GTK ones and labwc's frames follow at once, Qt
+# programs at their next start. The panel is started again (a blink): it
+# takes the new colours by itself but keeps the icons it has loaded.
+# Installed as /usr/local/bin/x2-appearance by setup-lxqt.sh; the switch is
+# "Dark look" in x2-settings.
+C="${XDG_CONFIG_HOME:-$HOME/.config}"
+K="$C/Kvantum/kvantum.kvconfig"
+now() { if grep -q '^theme=x2-light' "$K" 2>/dev/null; then echo light; else echo dark; fi; }
+case "$1" in
+    "")      now; exit 0 ;;
+    toggle)  if [ "$(now)" = dark ]; then m=light; else m=dark; fi ;;
+    dark|light) m=$1 ;;
+    *)       echo "usage: x2-appearance [dark|light|toggle]" >&2; exit 2 ;;
+esac
+if [ "$m" = dark ]; then
+    kv=x2-dark; gtk=adw-gtk3-dark; scheme=prefer-dark; pd=1; icons=breeze-dark; lx=x2-dark
+    tA=2e2e32; tI=28282c; bA=3a3a3e; bI=303034; txA=f2f2f2; txI=8a8a8e; hov=ffffff20
+    mBg=2e2e32; mTx=f2f2f2; mBd=46464b; oBg=2e2e32; oIt=3a3a3e
+    fBg=2e2e32fa; fTx=f2f2f2ff; fBd=4a4a4fff; fPr=8a8a8eff
+else
+    kv=x2-light; gtk=adw-gtk3; scheme=prefer-light; pd=0; icons=breeze; lx=x2-light
+    tA=ebebed; tI=f6f6f7; bA=c4c4c9; bI=d6d6da; txA=1e1e21; txI=8e8e93; hov=00000018
+    mBg=ffffff; mTx=1e1e21; mBd=c4c4c9; oBg=f6f6f7; oIt=e2e2e5
+    fBg=fffffffa; fTx=1e1e21ff; fBd=c4c4c9ff; fPr=8e8e93ff
+fi
+acc=3584e4
+was=$(now)
+
+# key=value in an ini-like file: replace the line or add it
+setini() { # file key value
+    [ -f "$1" ] || return 0
+    if grep -q "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else echo "$2=$3" >> "$1"; fi
+}
+# "key: value" in labwc's themerc-override
+setrc() {
+    if grep -q "^$1:" "$T"; then sed -i "s|^$1:.*|$1: $2|" "$T"; else echo "$1: $2" >> "$T"; fi
+}
+
+# Qt
+mkdir -p "$C/Kvantum"
+printf '[General]\ntheme=%s\n' "$kv" > "$K"
+setini "$C/lxqt/lxqt.conf" style kvantum
+setini "$C/lxqt/lxqt.conf" icon_theme "$icons"
+# LXQt's own parts (panel, its menus, power menu, notifications): their theme
+[ -d "${XDG_DATA_HOME:-$HOME/.local/share}/lxqt/themes/$lx" ] && setini "$C/lxqt/lxqt.conf" theme "$lx"
+
+# GTK
+for v in 3.0 4.0; do
+    f="$C/gtk-$v/settings.ini"
+    mkdir -p "$C/gtk-$v"; [ -f "$f" ] || echo '[Settings]' > "$f"
+    setini "$f" gtk-application-prefer-dark-theme "$pd"
+    setini "$f" gtk-icon-theme-name "$icons"
+done
+setini "$C/gtk-3.0/settings.ini" gtk-theme-name "$gtk"
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface color-scheme "$scheme" 2>/dev/null
+    gsettings set org.gnome.desktop.interface gtk-theme "$gtk" 2>/dev/null
+    gsettings set org.gnome.desktop.interface icon-theme "$icons" 2>/dev/null
+fi
+
+# labwc
+T="$C/labwc/themerc-override"
+if [ -f "$T" ]; then
+    setrc window.active.title.bg.color "#$tA";   setrc window.inactive.title.bg.color "#$tI"
+    setrc window.active.border.color "#$bA";     setrc window.inactive.border.color "#$bI"
+    setrc window.active.label.text.color "#$txA"; setrc window.inactive.label.text.color "#$txI"
+    setrc window.button.hover.bg.color "#$hov"
+    setrc window.active.button.unpressed.image.color "#$txA"; setrc window.inactive.button.unpressed.image.color "#$txI"
+    setrc menu.border.color "#$mBd"; setrc menu.items.bg.color "#$mBg"; setrc menu.items.text.color "#$mTx"
+    setrc menu.items.active.bg.color "#$acc"; setrc menu.items.active.text.color "#ffffff"
+    setrc menu.separator.color "#$mBd"; setrc menu.title.bg.color "#$mBg"; setrc menu.title.text.color "#$mTx"
+    setrc osd.bg.color "#$oBg"; setrc osd.border.color "#$mBd"; setrc osd.label.text.color "#$mTx"
+    setrc osd.window-switcher.style-classic.item.active.border.color "#$acc"
+    setrc osd.window-switcher.style-classic.item.active.bg.color "#$oIt"
+fi
+[ -f "$C/labwc/rc.xml" ] && sed -i "s|<name>x2-[a-z]*</name>|<name>$kv</name>|" "$C/labwc/rc.xml"
+
+# launcher
+F="$C/fuzzel/fuzzel.ini"
+if [ -f "$F" ]; then
+    # only inside [colors]: [main] has a "prompt" of its own (the prompt's text)
+    setcol() { sed -i "/^\\[colors\\]/,/^\\[border\\]/ s|^$1=.*|$1=$2|" "$F"; }
+    setcol background "$fBg"; setcol text "$fTx"; setcol border "$fBd"; setcol prompt "$fPr"
+    setcol input "$fTx"; setcol selection "${acc}ff"; setcol selection-text ffffffff
+    setcol match "${acc}ff"; setcol selection-match ffffffff
+fi
+
+# labwc reads its files again on SIGHUP (only the caller's own labwc)
+pkill -HUP -u "$(id -u)" -x labwc 2>/dev/null
+
+# The panel: started again by LXQt's session, which runs it. Only when the
+# look changed, and not from outside a desktop session (no session bus).
+if [ "$m" != "$was" ] && [ -n "$DBUS_SESSION_BUS_ADDRESS" ] && command -v gdbus >/dev/null 2>&1 \
+        && pgrep -u "$(id -u)" -x lxqt-panel >/dev/null 2>&1; then
+    lx() { gdbus call --session --dest org.lxqt.session --object-path /LXQtSession --method "org.lxqt.session.$1" lxqt-panel.desktop >/dev/null 2>&1; }
+    ( lx stopModule
+      i=0; while pgrep -u "$(id -u)" -x lxqt-panel >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done
+      pgrep -u "$(id -u)" -x lxqt-panel >/dev/null 2>&1 || lx startModule ) &
+fi
+echo "$m"

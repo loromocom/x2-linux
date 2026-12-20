@@ -1,0 +1,1001 @@
+#!/usr/bin/env python3
+"""x2-settings: one window for the tablet's own switches.
+
+The things set up for this tablet (see PLAN.md) are switched with shell
+commands; this window lists them under a row of tabs, a name on the left and a
+switch, slider or button on the right, and keeps their state up to date
+while it is open. It is an ordinary window (GTK 4 and libadwaita, both
+already installed); nothing runs once it is closed.
+
+  x2-settings           open the window (a second call brings it to the front)
+  x2-settings show      print every row with its state
+  x2-settings do ID     flip the switch ID, or press the button ID; print it
+
+Switches that need root go through /usr/local/sbin/x2-setting (see there).
+Switching passwordless sudo on is the one thing that asks for the password.
+Installed as /usr/local/bin/x2-settings by setup-lxqt.sh.
+"""
+import datetime
+import os
+import re
+import subprocess
+import sys
+import time
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+CACHE = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+LOCKDIR = os.path.join(CONFIG, "x2-lock")
+BAT = "/sys/class/power_supply/sbs-12-000b"
+PEN = "/sys/class/power_supply/peripheral0"
+BL = "/sys/class/backlight/backlight"
+STATE = "/run/x2-switchd/state"
+SLEEPLOG = "/var/log/x2-sleep.log"
+OUTPUT = os.environ.get("X2_OUTPUT", "eDP-1")
+SUN = os.path.join(RUN, "x2-sun")
+ROTLOCK = os.path.join(RUN, "x2-rotate-lock")
+AWAKE = os.path.join(RUN, "x2-keep-awake.pid")
+AWAKE_SECS = 3600
+SUDOLESS = "/etc/sudoers.d/99-x2-setup"
+MICRULE = "/etc/udev/rules.d/72-x2-mic-off.rules"
+NIGHT_CONF = os.path.join(CONFIG, "x2-nightlight.conf")
+NIGHT_STATUS = os.path.join(RUN, "x2-nightlight.status")
+DEVNULL = subprocess.DEVNULL
+
+
+def read(path, default=""):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def num(path, default=0):
+    try:
+        return int(read(path))
+    except ValueError:
+        return default
+
+
+def out(*cmd):
+    try:
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=DEVNULL, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def call(*cmd):
+    try:
+        return subprocess.run(cmd, stdout=DEVNULL, stderr=DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def root(*words):
+    return call("sudo", "-n", "/usr/local/sbin/x2-setting", *words)
+
+
+def hibernate():
+    """Hibernate through the root helper; show its reason if it refuses."""
+    p = subprocess.run(["sudo", "-n", "/usr/local/sbin/x2-setting", "hibernate"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode != 0:
+        why = (p.stderr or "").strip() or "Hibernation was refused."
+        print(why, file=sys.stderr)
+        spawn("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+              "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+              "Tablet settings", "0", "preferences-system", "Hibernate", why, "0", "0", "10000")
+
+
+def mic_sources():
+    return [line.split("\t")[1] for line in out("pactl", "list", "short", "sources").splitlines()
+            if "\t" in line and line.split("\t")[1].startswith("alsa_input")]
+
+
+def set_mic(on):
+    """The root helper takes the recording device away or gives it back; the
+    sound server is told as well, so that a recording going on stops at once."""
+    if not on:
+        for source in mic_sources():
+            call("pactl", "suspend-source", source, "1")
+    root("mic", word(on))
+    # The sound server is started again either way: off, so that it runs
+    # without the microphone from now and not only after the next restart
+    # (x2-pulseaudio keeps the speaker); on, so that it finds the microphone.
+    call("pulseaudio", "-k")
+    time.sleep(1)
+    call("x2-pulseaudio", "--start")
+
+
+def set_sudoless(on):
+    """Off needs no password. On does: the desktop's own dialog asks for it,
+    and the switch shows on only once the password was accepted."""
+    if on:
+        spawn("pkexec", "/usr/local/sbin/x2-sudoless", "on")
+    else:
+        root("sudoless", "off")
+
+
+def spawn(*cmd):
+    """Start a program that outlives this one."""
+    try:
+        subprocess.Popen(cmd, stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def terminal(shell_command):
+    spawn("qterminal", "-e", "sh", "-c", shell_command)
+
+
+def word(flag):
+    return "on" if flag else "off"
+
+
+def mode():
+    m = re.search(r"^mode=(\w+)", read(STATE), re.M)
+    return m.group(1) if m else "laptop"
+
+
+# ---- screen ---------------------------------------------------------------
+
+def sun():
+    return os.path.exists(SUN)
+
+
+def brightness():
+    return num(BL + "/brightness")
+
+
+def brightness_top():
+    top = num(BL + "/max_brightness", 1600)
+    return top if sun() else top * 3 // 4
+
+
+def set_brightness(value):
+    value = max(0, min(int(value), brightness_top()))
+    try:
+        with open(BL + "/brightness", "w") as f:
+            f.write(str(value))
+    except OSError:
+        pass
+
+
+def refresh_modes():
+    """[(mode string for wlr-randr, Hz, is current)] of the built-in screen."""
+    modes, inside = [], False
+    for line in out("wlr-randr").splitlines():
+        if line and not line[0].isspace():
+            inside = line.split()[0] == OUTPUT
+        elif inside:
+            m = re.match(r"\s+(\d+x\d+) px, ([\d.]+) Hz(.*)", line)
+            if m:
+                modes.append(("%s@%sHz" % (m.group(1), m.group(2)), float(m.group(2)), "current" in m.group(3)))
+    return modes
+
+
+def fast_refresh():
+    return any(current and hz > 50 for _, hz, current in refresh_modes())
+
+
+def set_fast_refresh(on):
+    modes = refresh_modes()
+    size = [m[0].split("@")[0] for m in modes if m[2]]
+    want = [m for m in modes if (m[1] > 50) == on and m[0].split("@")[0] in size]
+    if want:
+        call("wlr-randr", "--output", OUTPUT, "--mode", want[0][0])
+
+
+def rotation_locked():
+    return os.path.exists(ROTLOCK)
+
+
+def set_rotation_locked(on):
+    if on:
+        open(ROTLOCK, "w").close()
+        call("pkill", "-f", "^/bin/sh /usr/local/bin/x2-rotate$")
+        call("pkill", "-x", "monitor-sensor")
+    else:
+        if os.path.exists(ROTLOCK):
+            os.unlink(ROTLOCK)
+        if mode() == "tablet":
+            spawn("x2-rotate")
+
+
+# ---- power and sleep ------------------------------------------------------
+
+def battery_text():
+    pct, status = read(BAT + "/capacity", "?"), read(BAT + "/status", "?").lower()
+    ma = num(BAT + "/current_now") / 1000
+    text = "%s%%, %s" % (pct, status)
+    if status == "discharging" and ma < -1:
+        text += ", drawing %d mA, about %.1f h left at this rate" % (-ma, num(BAT + "/charge_now") / 1000 / -ma)
+    elif ma > 1:
+        text += " at %d mA" % ma
+    return text
+
+
+def cap_range():
+    lower, upper = 75, 80
+    for line in read("/etc/x2-charge-cap.conf").splitlines():
+        m = re.match(r"\s*(LOWER|UPPER)=(\d+)", line)
+        if m and m.group(1) == "LOWER":
+            lower = int(m.group(2))
+        elif m:
+            upper = int(m.group(2))
+    return lower, upper
+
+
+def capped():
+    return not os.path.exists("/run/x2-charge-cap.off")
+
+
+def awake_left():
+    """Seconds left of "no idle sleep", 0 if it is not running."""
+    pid = read(AWAKE)
+    if pid.isdigit() and read("/proc/%s/comm" % pid) == "systemd-inhibit":
+        return max(1, int(AWAKE_SECS - (time.time() - os.path.getmtime(AWAKE))))
+    return 0
+
+
+def set_awake(on):
+    if awake_left():
+        call("kill", read(AWAKE))
+    if os.path.exists(AWAKE):
+        os.unlink(AWAKE)
+    if not on:
+        return
+    p = subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--who=x2-settings",
+                          "--why=No idle sleep, from the settings window", "sleep", str(AWAKE_SECS)],
+                         stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True)
+    with open(AWAKE, "w") as f:
+        f.write(str(p.pid))
+    # It is refused outside the desktop session (over SSH, for one): then it
+    # has ended by now, and the row must not claim that it is on.
+    time.sleep(0.4)
+    if p.poll() is not None:
+        os.unlink(AWAKE)
+
+
+def awake_text():
+    left = awake_left()
+    return "%d min left" % (left // 60 + 1) if left else "The tablet stays awake when idle; the lid still sleeps it"
+
+
+def lockflag(name):
+    """True while x2-lock's switch NAME is on (its "no-..." file is absent)."""
+    return not os.path.exists(os.path.join(LOCKDIR, "no-" + name))
+
+
+# ---- keyboard, pen, radios ------------------------------------------------
+
+def pen_text():
+    status = read(PEN + "/status", "Unknown")
+    if status == "Unknown":
+        return "Not docked"
+    return "Docked, %s%%, %s" % (read(PEN + "/capacity", "?"), status.lower())
+
+
+def cover_text():
+    s = read(STATE)
+    return "%s, lid %s, %s mode" % ("Attached" if "base=attached" in s else "Detached",
+                                    "closed" if "lid=closed" in s else "open", mode())
+
+
+def bt_on():
+    return "Powered: yes" in out("bluetoothctl", "show")
+
+
+def wifi_on():
+    return out("nmcli", "radio", "wifi").strip() == "enabled"
+
+
+def wifi_summary():
+    """For "show": how many networks, and whether one is in use; no names."""
+    lines = [l for l in out("nmcli", "-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no").splitlines()
+             if l.split(":", 1)[-1]]
+    return "%d in range, %s" % (len(set(l.split(":", 1)[-1] for l in lines)),
+                                "connected" if any(l.startswith("yes:") for l in lines) else "not connected")
+
+
+# ---- troubleshooting ------------------------------------------------------
+
+WAKERS = (("spi10.0", "fingerprint reader"), ("peripheral0", "pen"), ("1-1.4", "keyboard"),
+          ("cros-ec-rtc", "clock"), ("keyboard-controller", "lid, power button or cover"),
+          ("spi6.0", "controller"))
+_log = {"stamp": None, "sleeps": [], "wake": ""}
+
+
+def fields(words):
+    return dict(w.split("=", 1) for w in words if "=" in w)
+
+
+def stamp(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone()
+
+
+def sleep_log():
+    """(sleeps, last wake) from the sleep log; read again only when it has changed."""
+    try:
+        st = os.stat(SLEEPLOG)
+    except OSError:
+        return [], ""
+    if _log["stamp"] == (st.st_mtime, st.st_size):
+        return _log["sleeps"], _log["wake"]
+    sleeps, pre, state, wake = [], None, {}, ""
+    with open(SLEEPLOG, errors="replace") as f:
+        for line in f:
+            w = line.split()
+            if len(w) < 2:
+                continue
+            try:
+                if w[1] == "pre":
+                    pre, state = (stamp(w[0]), fields(w)), {}
+                elif w[1] == "sleep-state":
+                    state = fields(w)
+                elif w[1] == "post" and pre:
+                    a, b = pre[1], fields(w)
+                    secs = (stamp(w[0]) - pre[0]).total_seconds()
+                    used = (int(a["charge_now_uAh"]) - int(b["charge_now_uAh"])) / 1000
+                    sleeps.append({"start": pre[0], "secs": secs, "mah": used, "state": state,
+                                   "battery": a.get("status") == "Discharging" and b.get("status") == "Discharging"})
+                    pre = None
+                elif w[1] == "wake-sources":
+                    names = [n for key, n in WAKERS if any(key in x for x in w[2:])]
+                    if "controller" in names and len(names) > 1:
+                        names.remove("controller")
+                    wake = "%s, %s" % (stamp(w[0]).strftime("%-d %b %H:%M"), " and ".join(names) or " ".join(w[2:]))
+            except (KeyError, ValueError):
+                continue
+    _log.update(stamp=(st.st_mtime, st.st_size), sleeps=sleeps, wake=wake)
+    return sleeps, wake
+
+
+def sleep_rows(limit=12, shortest=600):
+    """[(when and how long, what was on, draw)] of the latest sleeps on battery, newest first."""
+    rows = []
+    for s in sleep_log()[0]:
+        if not s["battery"] or s["secs"] < shortest:
+            continue
+        st, notes = s["state"], []
+        if st.get("cover") in ("off", "powered"):
+            notes.append("keyboard " + st["cover"])
+        if st.get("bt"):
+            notes.append("Bluetooth " + st["bt"].replace("-for-sleep", ""))
+        if st.get("pen") not in (None, "Unknown", "none"):
+            notes.append("pen " + st["pen"].lower())
+        mins = int(s["secs"] // 60)
+        rows.append(("%s, %d h %02d" % (s["start"].strftime("%-d %b %H:%M"), mins // 60, mins % 60),
+                     ", ".join(notes), "%.1f mA" % (s["mah"] / (s["secs"] / 3600))))
+    return rows[-limit:][::-1]
+
+
+def restart_osk():
+    call("pkill", "-x", "squeekboard")
+    if mode() == "tablet":
+        time.sleep(0.5)
+        spawn("squeekboard")
+
+
+def system_text():
+    name = re.search(r'^PRETTY_NAME="?([^"\n]*)', read("/etc/os-release"), re.M)
+    up = float((read("/proc/uptime") or "0").split()[0])
+    return "%s, kernel %s, up %d h %02d" % (name.group(1) if name else "Linux", os.uname().release,
+                                            up // 3600, up % 3600 // 60)
+
+
+# ---- night light ------------------------------------------------------------
+# The display's colour matrix, through labwc built with labwc/wlroots-ctm.patch
+# and the helper x2-nightlight, which watches the settings file written here.
+
+def night_read():
+    c = {"on": 0, "dim": 50, "warmth": 50}
+    for line in read(NIGHT_CONF).splitlines():
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if key in c:
+            try:
+                c[key] = int(value.strip())
+            except ValueError:
+                pass
+    c["on"] = 1 if c["on"] == 1 else 0
+    c["dim"] = max(0, min(80, c["dim"]))
+    c["warmth"] = max(0, min(100, c["warmth"]))
+    return c
+
+
+def night_write(**change):
+    c = night_read()
+    c.update(change)
+    c["dim"] = max(0, min(80, int(c["dim"])))
+    c["warmth"] = max(0, min(100, int(c["warmth"])))
+    tmp = NIGHT_CONF + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(NIGHT_CONF), exist_ok=True)
+        with open(tmp, "w") as f:
+            f.write("# x2-nightlight: written by Tablet settings (x2-settings)\n"
+                    "on=%d\ndim=%d\nwarmth=%d\n" % (c["on"], c["dim"], c["warmth"]))
+        os.replace(tmp, NIGHT_CONF)     # whole, so the helper never reads half a file
+    except OSError:
+        pass
+
+
+def night_unavailable():
+    return read(NIGHT_STATUS) == "unavailable"
+
+
+def night_on():
+    return night_read()["on"] == 1 and not night_unavailable()
+
+
+def set_night(on):
+    night_write(on=1 if on else 0)
+    if on:
+        if night_unavailable():         # asked again: let the helper try again
+            try:
+                os.unlink(NIGHT_STATUS)
+            except OSError:
+                pass
+        spawn("x2-nightlight")          # off: the helper sees the file and ends
+
+
+def night_note():
+    if night_unavailable():
+        return "Not available in this session: needs the tablet's own labwc build, then a new login"
+    return "Dims and warms the whole picture, below the lowest brightness"
+
+
+# ---- the rows -------------------------------------------------------------
+# One list for the window and for "show" and "do". A row is a tuple:
+#   ("switch", id, title, note, get, set)     note: text, or a function giving text
+#   ("slider", id, title, note, get, set, top)
+#   ("button", id, title, note, label, action)
+#   ("info",   id, title, text function)
+#   ("sleeps", id, title, note)               the list of sleeps, folded away
+#   ("wifi", id, title, note)                 the Wi-Fi networks in range, folded away
+
+def rows():
+    lower, upper = cap_range()
+    return [
+        ("Screen", [
+            ("slider", "brightness", "Brightness",
+             lambda: "%d of %d" % (brightness(), brightness_top()), brightness, set_brightness, brightness_top),
+            ("switch", "sun", "Sun mode", "Full brightness now, and the keys reach it, until logout. Full draws a third more than the limit",
+             sun, lambda on: call("x2-brightness", "sun", word(on))),
+            ("switch", "night", "Night light", night_note, night_on, set_night),
+            ("slider", "night-dim", "Dim", lambda: "%d%%" % night_read()["dim"],
+             lambda: night_read()["dim"], lambda v: night_write(dim=int(round(v))), lambda: 80),
+            ("slider", "night-warmth", "Warmth", lambda: "%d%%" % night_read()["warmth"],
+             lambda: night_read()["warmth"], lambda v: night_write(warmth=int(round(v))), lambda: 100),
+            ("switch", "refresh", "60 Hz refresh", "Smoother; 40 Hz saves a little. Back to 40 Hz at login",
+             fast_refresh, set_fast_refresh),
+            ("switch", "rotation", "Rotation lock", "Without the keyboard the screen stays as it is",
+             rotation_locked, set_rotation_locked),
+            ("switch", "dark", "Dark look", "Windows, menus and programs dark or light. Qt programs follow at their next start",
+             lambda: out("x2-appearance").strip() != "light",
+             lambda on: call("x2-appearance", "dark" if on else "light")),
+            ("button", "idle", "Idle times", "Screen off, sleep and dimming when idle", "Open",
+             lambda: spawn("lxqt-config-powermanagement")),
+        ]),
+        ("Power", [
+            ("info", "battery", "Battery", battery_text),
+            ("switch", "charge", "Charge limit %d to %d%%" % (lower, upper),
+             "Off: charge to 100%, until switched on or the next start",
+             capped, lambda on: root("charge-cap", word(on))),
+            ("switch", "awake", "No idle sleep for an hour", awake_text, lambda: awake_left() > 0, set_awake),
+            ("switch", "resleep", "Sleep again after a wake nobody answers",
+             "On battery, about 20 seconds after a wake with nothing touched or typed",
+             lambda: lockflag("resleep"), lambda on: call("x2-lock", "resleep", word(on))),
+            ("switch", "cover-sleep", "Keyboard unpowered while asleep", "A key press then cannot wake the tablet",
+             lambda: os.path.exists("/etc/x2-cover-off-in-sleep"), lambda on: root("cover-sleep", word(on))),
+            ("switch", "bt-sleep", "Bluetooth off while asleep", "Switched on again at the wake",
+             lambda: os.path.exists("/etc/x2-bt-off-in-sleep"), lambda on: root("bt-sleep", word(on))),
+            ("button", "sleep", "Sleep", "", "Sleep now", lambda: spawn("systemctl", "suspend")),
+            ("button", "hibernate", "Hibernate",
+             "Saves the session to disk and powers off: no battery used. Waking is a full start with the disk passphrase",
+             "Hibernate now", hibernate),
+        ]),
+        ("Lock", [
+            ("button", "lock", "Lock the screen", "", "Lock now", lambda: spawn("x2-lock")),
+            ("switch", "fingerprint", "Unlock by fingerprint", "",
+             lambda: lockflag("fingerprint"), lambda on: call("x2-lock", "fingerprint", word(on))),
+            ("switch", "fp-wake", "One touch wakes and unlocks", "The reader stays ready while the tablet sleeps",
+             lambda: lockflag("fingerprint-wake"), lambda on: call("x2-lock", "fingerprint", "wake-" + word(on))),
+            ("button", "passcode", "Tap passcode",
+             lambda: "For unlocking without the keyboard: %s" %
+             ("set" if os.path.exists(os.path.join(LOCKDIR, "passcode")) else "not set"),
+             "Change", lambda: terminal("x2-lock set; echo; echo 'Close this window.'; read x")),
+        ]),
+        ("Devices", [
+            ("info", "cover", "Keyboard", cover_text),
+            ("info", "pen", "Pen", pen_text),
+            ("switch", "mic", "Microphone", "Off: no program can record, and it stays off over restarts",
+             lambda: not os.path.exists(MICRULE), set_mic),
+            ("switch", "wifi", "Wi-Fi", "", wifi_on, lambda on: call("nmcli", "radio", "wifi", word(on))),
+            ("wifi", "wifi-list", "Wi-Fi networks", ""),
+            ("switch", "bluetooth", "Bluetooth", "", bt_on, lambda on: call("bluetoothctl", "power", word(on))),
+            ("button", "bt-devices", "Bluetooth devices", "", "Open", lambda: spawn("x2-bluetooth")),
+        ]),
+        ("Setup", [
+            ("switch", "ssh", "Remote access (SSH)", "Off: nobody gets in over the network, and open remote logins end",
+             lambda: call("systemctl", "is-active", "--quiet", "sshd"), lambda on: root("ssh", word(on))),
+            ("switch", "sudoless", "Passwordless sudo for the setup account",
+             "Makes the account \"agent\" root, with everything open to it. Switching it on asks for your password",
+             lambda: os.path.exists(SUDOLESS), set_sudoless),
+        ]),
+        ("Help", [
+            ("info", "system", "System", system_text),
+            ("info", "last-wake", "Last wake", lambda: sleep_log()[1] or "None in the log"),
+            ("sleeps", "sleeps", "Sleeps and what each drew",
+             "10 minutes or more, on battery, newest first. A full battery holds 3325 mAh"),
+            ("button", "gestures", "Touch gestures", "If title bars or swipes stop answering to touch", "Restart",
+             lambda: root("restart", "gestures")),
+            ("button", "osk", "On-screen keyboard", "", "Restart", restart_osk),
+            ("button", "sleep-log", "Sleep log", SLEEPLOG, "Open", lambda: terminal("less +G " + SLEEPLOG)),
+            ("button", "lock-log", "Lock log", "", "Open",
+             lambda: terminal("less +G '%s/x2-lock.log'" % CACHE)),
+        ]),
+    ]
+
+
+# The window shows one group at a time, picked from a row of tabs that carry
+# the groups' names (kept to one word for that); the picture for each tab.
+TABS = {
+    "Screen": "video-display-symbolic",
+    "Power": "battery-symbolic",
+    "Lock": "system-lock-screen-symbolic",
+    "Devices": "network-wireless-symbolic",       # keyboard, pen, radios
+    "Setup": "utilities-terminal-symbolic",       # setup work over SSH
+    "Help": "dialog-information-symbolic",        # troubleshooting
+}
+
+
+def text(value):
+    return value() if callable(value) else value
+
+
+def describe(row):
+    kind, title = row[0], row[2]
+    if kind == "switch":
+        return "%s: %s" % (title, word(row[4]()))
+    if kind == "slider":
+        return "%s: %s" % (title, text(row[3]))
+    if kind == "info":
+        return "%s: %s" % (title, row[3]())
+    if kind == "button":
+        return "%s [%s]" % (title, row[4])
+    if kind == "wifi":
+        return "%s: %s" % (title, wifi_summary())
+    return title
+
+
+# ---- the window -----------------------------------------------------------
+
+def window():
+    # Drawn by the processor, not the GPU: with GTK's OpenGL renderer (the
+    # session's GSK_RENDERER) the window died three times on 18 Dec, each a
+    # segfault in Mesa's driver (libgallium 26.3.1) while a row was redrawn.
+    os.environ["GSK_RENDERER"] = os.environ.get("X2_SETTINGS_RENDERER", "cairo")
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, GLib, Gtk
+
+    esc = GLib.markup_escape_text
+    updaters = []           # each brings one row up to date
+    quick = []              # those to run four times a second (the brightness keys move the slider)
+    ours = [False]          # true while we set the controls, not the user
+    touched = [0.0]         # when the user last moved the slider
+
+    def refresh():
+        ours[0] = True
+        for update in updaters:
+            try:
+                update()
+            except Exception:       # one row that cannot be read must not stop the rest
+                if os.environ.get("X2_SETTINGS_TEST"):
+                    import traceback
+                    traceback.print_exc()
+        ours[0] = False
+        return True
+
+    def refresh_quick():
+        ours[0] = True
+        for update in quick:
+            try:
+                update()
+            except Exception:
+                pass
+        ours[0] = False
+        return True
+
+    def soon():
+        GLib.timeout_add(350, lambda: refresh() and False)
+
+    def note_updater(row, note):
+        if callable(note):
+            updaters.append(lambda: row.set_subtitle(esc(note())))
+        elif note:
+            row.set_subtitle(esc(note))
+
+    def add_switch(group, title, note, get, put):
+        row = Adw.ActionRow(title=esc(title))
+        sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        row.add_suffix(sw)
+        row.set_activatable_widget(sw)
+
+        def flipped(*_):
+            if not ours[0]:
+                put(sw.get_active())
+                soon()
+        sw.connect("notify::active", flipped)
+        updaters.append(lambda: sw.set_active(bool(get())))
+        note_updater(row, note)
+        group.add(row)
+
+    def add_slider(group, title, note, get, put, top):
+        row = Adw.ActionRow(title=esc(title))
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, max(1, top()), 10)
+        scale.set_draw_value(False)
+        scale.set_size_request(300, -1)
+        scale.set_hexpand(True)
+        scale.set_valign(Gtk.Align.CENTER)
+        row.add_suffix(scale)
+
+        def moved(*_):
+            if not ours[0]:
+                touched[0] = time.time()
+                put(scale.get_value())
+                row.set_subtitle(esc(text(note)))
+        scale.connect("value-changed", moved)
+
+        def update():
+            scale.set_range(0, max(1, top()))
+            if time.time() - touched[0] > 1.5:      # not while it is being dragged
+                scale.set_value(get())
+        first = len(updaters)
+        updaters.append(update)
+        note_updater(row, note)
+        quick.extend(updaters[first:])
+        group.add(row)
+
+    def add_button(group, title, note, label, action):
+        row = Adw.ActionRow(title=esc(title))
+        button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+        button.connect("clicked", lambda *_: (action(), soon()))
+        row.add_suffix(button)
+        row.set_activatable_widget(button)
+        note_updater(row, note)
+        group.add(row)
+
+    def add_info(group, title, value):
+        row = Adw.ActionRow(title=esc(title))
+        updaters.append(lambda: row.set_subtitle(esc(value())))
+        group.add(row)
+
+    def add_sleeps(group, title, note):
+        fold = Adw.ExpanderRow(title=esc(title), subtitle=esc(note))
+        shown = {"rows": [], "data": None}
+
+        def update():
+            data = sleep_rows()
+            if data == shown["data"]:
+                return
+            for r in shown["rows"]:
+                fold.remove(r)
+            shown["rows"], shown["data"] = [], data
+            for when, what, draw in data or [("No sleep of 10 minutes or more on battery yet", "", "")]:
+                r = Adw.ActionRow(title=esc(when), subtitle=esc(what))
+                r.add_suffix(Gtk.Label(label=draw))
+                fold.add_row(r)
+                shown["rows"].append(r)
+        updaters.append(update)
+        group.add(fold)
+
+    def add_wifi(group, title, note):
+        # The networks in range, in a list that is built anew only when it has
+        # changed. The tray icon's own menu (nm-applet) takes the panel down
+        # when the list changes under it (18 Dec); this one asks
+        # NetworkManager directly (libnm), and a password typed here goes to
+        # it over D-Bus, never onto a command line.
+        fold = Adw.ExpanderRow(title=esc(title))
+        group.add(fold)
+        test = os.environ.get("X2_SETTINGS_TEST") == "wifi"     # for screenshots: open, names hidden
+        try:
+            gi.require_version("NM", "1.0")
+            from gi.repository import NM
+            client = NM.Client.new(None)
+        except Exception as err:
+            fold.set_subtitle(esc("NetworkManager cannot be asked: %s" % err))
+            return
+        shown = {"scan": 0.0, "said": ""}
+        PSK, EAP, SAE = 0x100, 0x200, 0x400         # NM80211ApSecurityFlags, key management
+
+        def device():
+            for d in client.get_devices():
+                if d.get_device_type() == NM.DeviceType.WIFI:
+                    return d
+            return None
+
+        def name(ssid):
+            return NM.utils_ssid_to_utf8(ssid.get_data()) if ssid else ""
+
+        def saved():
+            found = {}
+            for c in client.get_connections():
+                w = c.get_setting_wireless()
+                if w and w.get_ssid():
+                    found.setdefault(name(w.get_ssid()), c)
+            return found
+
+        def networks():
+            dev = device()
+            if not dev or not client.wireless_get_enabled():
+                return []
+            known, active, best = saved(), dev.get_active_access_point(), {}
+            for ap in dev.get_access_points():
+                ssid = name(ap.get_ssid())
+                if not ssid:                    # hidden networks: nmtui
+                    continue
+                here = bool(active and ap.get_path() == active.get_path())
+                old = best.get(ssid)
+                if old and (old["active"] or (old["strength"] >= ap.get_strength() and not here)):
+                    continue
+                keys = int(ap.get_wpa_flags()) | int(ap.get_rsn_flags())
+                kind = ("enterprise" if keys & EAP else "psk" if keys & PSK else "sae" if keys & SAE
+                        else "other" if keys or int(ap.get_flags()) & 1 else "open")
+                best[ssid] = {"ssid": ssid, "ap": ap, "strength": ap.get_strength(), "kind": kind,
+                              "active": here, "saved": known.get(ssid)}
+            return sorted(best.values(), key=lambda n: (not n["active"], not n["saved"], -n["strength"], n["ssid"]))
+
+        def level(strength):
+            return "strong" if strength >= 65 else "fair" if strength >= 35 else "weak"
+
+        def say(words):
+            # what happened last; a failure is shown for half a minute
+            shown["said"], shown["until"] = words, time.time() + 30
+            update()
+
+        def status(nets):
+            if not device():
+                return "No Wi-Fi device"
+            if not client.wireless_get_enabled():
+                return "Wi-Fi is off"
+            if shown["said"] and (shown["said"].startswith("Connecting") or time.time() < shown.get("until", 0)):
+                return shown["said"]
+            for n in nets:
+                if n["active"]:
+                    return "Connected" if test else "Connected to %s" % n["ssid"]
+            return "Not connected. %d in range" % len(nets)
+
+        def failed(what, err):
+            say("%s: %s" % (what, getattr(err, "message", err)))
+
+        def watch(ac, ssid, fresh):
+            made = ac.get_connection() if fresh else None
+            handler = [0]
+
+            def changed(*_):
+                state = ac.get_state()
+                if state == NM.ActiveConnectionState.ACTIVATED:
+                    say("")
+                elif state == NM.ActiveConnectionState.DEACTIVATED:
+                    # A profile made a moment ago for a login that failed is
+                    # taken away again, so a wrong password is not kept.
+                    if made:
+                        made.delete_async(None, lambda c, r: None)
+                    say("Could not connect to %s%s" % (ssid, ". Wrong password?" if fresh else ""))
+                else:
+                    return
+                ac.disconnect(handler[0])
+            handler[0] = ac.connect("notify::state", changed)
+            changed()
+
+        def join(net, password=None):
+            dev, ssid = device(), net["ssid"]
+            if not dev:
+                return
+            say("Connecting to %s…" % ssid)
+
+            def done(c, result, fresh):
+                try:
+                    ac = c.add_and_activate_connection_finish(result) if fresh else c.activate_connection_finish(result)
+                except GLib.Error as err:
+                    failed("Could not connect to %s" % ssid, err)
+                    return
+                watch(ac, ssid, fresh)
+            if net["saved"]:
+                client.activate_connection_async(net["saved"], dev, net["ap"].get_path(), None, done, False)
+                return
+            partial = NM.SimpleConnection.new()
+            if password is not None:
+                security = NM.SettingWirelessSecurity.new()
+                security.set_property("key-mgmt", "sae" if net["kind"] == "sae" else "wpa-psk")
+                security.set_property("psk", password)
+                partial.add_setting(security)
+            client.add_and_activate_connection_async(partial, dev, net["ap"].get_path(), None, done, True)
+
+        def ask(heading, body, label, action, entry=None, destructive=False):
+            box = Adw.AlertDialog(heading=heading, body=body)
+            if entry:
+                box.set_extra_child(entry)
+            box.add_response("cancel", "Cancel")
+            box.add_response("go", label)
+            box.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE if destructive
+                                        else Adw.ResponseAppearance.SUGGESTED)
+            box.set_default_response("go")
+            box.set_close_response("cancel")
+            box.connect("response", lambda _box, answer: answer == "go" and action())
+            box.present(fold.get_root())
+
+        def pressed(net):
+            if net["active"]:
+                dev = device()
+                dev and dev.disconnect_async(None, lambda d, r: soon())
+            elif net["saved"] or net["kind"] == "open":
+                join(net)
+            else:
+                entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
+                ask("Password for %s" % net["ssid"], "", "Connect", lambda: join(net, entry.get_text()), entry)
+
+        def forget(net):
+            ask("Forget %s?" % net["ssid"], "Its saved password is removed from this tablet.", "Forget",
+                lambda: net["saved"].delete_async(None, lambda c, r: soon()), destructive=True)
+
+        def scan():
+            dev = device()
+            if not dev:
+                return
+
+            def done(d, result):
+                try:
+                    d.request_scan_finish(result)
+                except GLib.Error:      # too soon after the last one, or not allowed
+                    pass
+            shown["scan"] = time.time()
+            dev.request_scan_async(None, done)
+
+        def dress(entry, n, i):
+            # one network's row, brought up to date where it stands
+            entry["net"] = n
+            words = ["Connected"] if n["active"] else ["Saved"] if n["saved"] else []
+            words.append({"open": "open", "enterprise": "enterprise login"}.get(n["kind"], "password"))
+            words.append(level(n["strength"]))
+            usable = bool(n["active"] or n["saved"] or n["kind"] in ("open", "psk", "sae"))
+            if not usable:
+                words.append("set up with nmtui in a terminal")
+            entry["row"].set_title(esc("Network %d" % (i + 1) if test else n["ssid"]))
+            entry["row"].set_subtitle(esc(", ".join(words)))
+            entry["forget"].set_visible(bool(n["saved"]))
+            entry["button"].set_visible(usable)
+            entry["button"].set_label("Disconnect" if n["active"] else "Connect")
+
+        def make(n, i):
+            entry = {"row": Adw.ActionRow(), "forget": Gtk.Button(label="Forget", valign=Gtk.Align.CENTER),
+                     "button": Gtk.Button(valign=Gtk.Align.CENTER)}
+            entry["forget"].add_css_class("flat")
+            entry["forget"].connect("clicked", lambda _b: forget(entry["net"]))
+            entry["button"].connect("clicked", lambda _b: pressed(entry["net"]))
+            entry["row"].add_suffix(entry["forget"])
+            entry["row"].add_suffix(entry["button"])
+            dress(entry, n, i)
+            fold.add_row(entry["row"])
+            return entry
+
+        def update():
+            nets = networks()
+            fold.set_subtitle(esc(status(nets)))
+            rows_now = shown.setdefault("by", {})
+            order = [n["ssid"] for n in nets]
+            # While the list is open its rows stay where they are, so that one
+            # is not taken from under a finger (a first press went nowhere on
+            # 19 Dec, as a scan came in): a row is changed in place, a new
+            # network goes to the end, one out of range goes. It is put in
+            # order (in use, saved, strongest) each time the list is opened.
+            if not shown.get("open") or not fold.get_expanded():
+                if order != list(rows_now):
+                    for entry in rows_now.values():
+                        fold.remove(entry["row"])
+                    rows_now.clear()
+            shown["open"] = fold.get_expanded()
+            for ssid in [s for s in rows_now if s not in order]:
+                fold.remove(rows_now.pop(ssid)["row"])
+            for i, n in enumerate(nets):
+                if n["ssid"] in rows_now:
+                    dress(rows_now[n["ssid"]], n, i)
+                else:
+                    rows_now[n["ssid"]] = make(n, i)
+            if not nets and not shown.get("empty"):
+                shown["empty"] = Adw.ActionRow()
+                fold.add_row(shown["empty"])
+            if shown.get("empty"):
+                if nets:
+                    fold.remove(shown.pop("empty"))
+                else:
+                    shown["empty"].set_title(esc("No networks in range" if client.wireless_get_enabled()
+                                                 else "Wi-Fi is off"))
+            if fold.get_expanded() and time.time() - shown["scan"] > 15:
+                scan()
+        fold.connect("notify::expanded", lambda *_: update())
+        updaters.append(update)
+        if test:
+            fold.set_expanded(True)
+
+    def activate(app):
+        win = app.get_active_window()
+        if win:
+            win.present()
+            return
+        Gtk.Window.set_default_icon_name("preferences-system")
+        # Dark like the rest of the desktop, unless the system asks for light.
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.PREFER_DARK)
+        settings = Gtk.Settings.get_default()
+        if settings:
+            settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
+        win = Adw.ApplicationWindow(application=app, title="Tablet settings")
+        win.set_default_size(680, 760)
+        # One tab for each group, in a row of their own under the title bar
+        # (which stays free to drag the window by). X2_SETTINGS_TAB names the
+        # tab to open at ("devices"); otherwise the first.
+        stack = Adw.ViewStack(vexpand=True)
+        for name, items in rows():
+            page = Adw.PreferencesPage()
+            group = Adw.PreferencesGroup()
+            for row in items:
+                kind, args = row[0], row[2:]
+                {"switch": add_switch, "slider": add_slider, "button": add_button,
+                 "info": add_info, "sleeps": add_sleeps, "wifi": add_wifi}[kind](group, *args)
+            page.add(group)
+            stack.add_titled_with_icon(page, name.lower(), name, TABS.get(name, "preferences-system-symbolic"))
+        wanted = os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else "")
+        if wanted and stack.get_child_by_name(wanted):
+            stack.set_visible_child_name(wanted)
+        tabs = Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.NARROW,
+                                halign=Gtk.Align.CENTER, margin_top=4, margin_bottom=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Adw.HeaderBar())
+        box.append(tabs)
+        box.append(stack)
+        win.set_content(box)
+        refresh()
+        # Keep the rows true while the window is in front; idle otherwise.
+        GLib.timeout_add_seconds(5, lambda: (win.is_active() and refresh()) or True)
+        GLib.timeout_add(250, lambda: (win.is_active() and refresh_quick()) or True)
+        win.connect("notify::is-active", lambda *_: win.is_active() and refresh())
+        win.present()
+
+    app = Adw.Application(application_id="x2.settings")
+    app.connect("activate", activate)
+    return app.run([])
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        sys.exit(window())
+    table = rows()
+    if args[0] == "show":
+        for name, items in table:
+            print(name)
+            for row in items:
+                print("  %-12s %s" % (row[1], describe(row)))
+    elif args[0] == "do" and len(args) == 2:
+        for row in (r for _, items in table for r in items):
+            if row[1] != args[1]:
+                continue
+            if row[0] == "switch":
+                row[5](not row[4]())
+            elif row[0] == "button":
+                row[5]()
+            else:
+                sys.exit("x2-settings: %r is not a switch or a button" % args[1])
+            print(describe(row))
+            return
+        sys.exit("x2-settings: no row called %r" % args[1])
+    else:
+        sys.exit(__doc__.strip())
+
+
+if __name__ == "__main__":
+    main()

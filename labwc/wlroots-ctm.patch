@@ -1,0 +1,335 @@
+x2-linux: the built-in screen's colour matrix (KMS CTM) stands in for its
+missing gamma table, so that night-light clients (wlr-gamma-control) work on
+the HP Chromebook x2 11 (msm DPU, sc7180). Applied to wlroots 0.20.2 by
+labwc/build-x2-labwc.sh, together with labwc/x2-ctm.h (copied to
+backend/drm/x2-ctm.h). See docs/superpowers/specs/2026-12-19-night-light-design.md.
+
+diff -ru a/backend/drm/atomic.c b/backend/drm/atomic.c
+--- a/backend/drm/atomic.c
++++ b/backend/drm/atomic.c
+@@ -2,6 +2,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <unistd.h>
++#include <wlr/backend/session.h>
+ #include <wlr/render/drm_syncobj.h>
+ #include <wlr/util/box.h>
+ #include <wlr/util/log.h>
+@@ -11,6 +12,7 @@
+ #include "backend/drm/iface.h"
+ #include "backend/drm/util.h"
+ #include "render/color.h"
++#include "x2-ctm.h"
+ 
+ static char *atomic_commit_flags_str(uint32_t flags) {
+ 	const char *const l[] = {
+@@ -153,6 +155,24 @@
+ 	return true;
+ }
+ 
++// x2: a colour matrix (CTM) from a 3x1D LUT; no LUT gives the identity
++static bool create_ctm_blob(struct wlr_drm_backend *drm,
++		size_t size, const uint16_t *lut, uint32_t *blob_id) {
++	uint64_t m[9];
++	x2_ctm_from_lut(lut, size, m);
++	struct drm_color_ctm ctm;
++	for (size_t i = 0; i < 9; i++) {
++		ctm.matrix[i] = m[i];
++	}
++	uint32_t id = 0;
++	if (drmModeCreatePropertyBlob(drm->fd, &ctm, sizeof(ctm), &id) != 0) {
++		wlr_log_errno(WLR_ERROR, "Unable to create CTM property blob");
++		return false;
++	}
++	*blob_id = id;
++	return true;
++}
++
+ bool create_fb_damage_clips_blob(struct wlr_drm_backend *drm,
+ 		int width, int height, const pixman_region32_t *damage, uint32_t *blob_id) {
+ 	pixman_region32_t clipped;
+@@ -331,6 +351,8 @@
+ 	}
+ 
+ 	uint32_t gamma_lut = crtc->gamma_lut;
++	uint32_t ctm = crtc->ctm;
++	bool x2_ctm = drm_connector_x2_ctm(conn);
+ 	if (state->base->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) {
+ 		size_t dim = 0;
+ 		uint16_t *lut = NULL;
+@@ -341,10 +363,16 @@
+ 			lut = tr->lut_3x1d;
+ 		}
+ 
+-		// Fallback to legacy gamma interface when gamma properties are not
+-		// available (can happen on older Intel GPUs that support gamma but not
+-		// degamma).
+-		if (crtc->props.gamma_lut == 0) {
++		if (x2_ctm) {
++			// x2: the colour matrix stands in for the missing gamma table;
++			// a reset (no LUT) gives the identity matrix, never none
++			if (!create_ctm_blob(drm, dim, lut, &ctm)) {
++				return false;
++			}
++		} else if (crtc->props.gamma_lut == 0) {
++			// Fallback to legacy gamma interface when gamma properties are not
++			// available (can happen on older Intel GPUs that support gamma but not
++			// degamma).
+ 			if (!drm_legacy_crtc_set_gamma(drm, crtc, dim, lut)) {
+ 				return false;
+ 			}
+@@ -353,6 +381,12 @@
+ 				return false;
+ 			}
+ 		}
++	} else if (x2_ctm && ctm == 0 && state->active) {
++		// x2: the identity matrix from the first commit on. Going from no
++		// matrix to one is a modeset on this hardware; from one matrix to
++		// another is not, so the night light never blinks. A failure here
++		// only means no matrix.
++		create_ctm_blob(drm, 0, NULL, &ctm);
+ 	}
+ 
+ 	uint32_t fb_damage_clips = 0;
+@@ -395,6 +429,7 @@
+ 
+ 	state->mode_id = mode_id;
+ 	state->gamma_lut = gamma_lut;
++	state->ctm = ctm;
+ 	state->fb_damage_clips = fb_damage_clips;
+ 	state->primary_in_fence_fd = in_fence_fd;
+ 	state->vrr_enabled = vrr_enabled;
+@@ -414,6 +449,7 @@
+ 	crtc->own_mode_id = true;
+ 	commit_blob(drm, &crtc->mode_id, state->mode_id);
+ 	commit_blob(drm, &crtc->gamma_lut, state->gamma_lut);
++	commit_blob(drm, &crtc->ctm, state->ctm);
+ 	commit_blob(drm, &conn->hdr_output_metadata, state->hdr_output_metadata);
+ 
+ 	conn->output.adaptive_sync_status = state->vrr_enabled ?
+@@ -434,6 +470,7 @@
+ 
+ 	rollback_blob(drm, &crtc->mode_id, state->mode_id);
+ 	rollback_blob(drm, &crtc->gamma_lut, state->gamma_lut);
++	rollback_blob(drm, &crtc->ctm, state->ctm);
+ 	rollback_blob(drm, &conn->hdr_output_metadata, state->hdr_output_metadata);
+ 
+ 	destroy_blob(drm, state->fb_damage_clips);
+@@ -522,6 +559,9 @@
+ 		if (crtc->props.gamma_lut != 0) {
+ 			atomic_add(atom, crtc->id, crtc->props.gamma_lut, state->gamma_lut);
+ 		}
++		if (crtc->props.ctm != 0 && state->ctm != 0) {
++			atomic_add(atom, crtc->id, crtc->props.ctm, state->ctm);
++		}
+ 		if (crtc->props.vrr_enabled != 0) {
+ 			atomic_add(atom, crtc->id, crtc->props.vrr_enabled, state->vrr_enabled);
+ 		}
+@@ -567,7 +607,7 @@
+ 	}
+ }
+ 
+-static bool atomic_device_commit(struct wlr_drm_backend *drm,
++static bool atomic_device_commit_once(struct wlr_drm_backend *drm,
+ 		const struct wlr_drm_device_state *state,
+ 		struct wlr_drm_page_flip *page_flip, uint32_t flags, bool test_only) {
+ 	bool ok = false;
+@@ -608,6 +648,70 @@
+ 		}
+ 	}
+ 	return ok;
++}
++
++// x2: a failed commit that changed a colour matrix is tried once more without
++// that change. If that works, the matrix is left alone on that CRTC from then
++// on (no night light there), so that it can never keep a screen dark.
++static bool atomic_device_commit(struct wlr_drm_backend *drm,
++		const struct wlr_drm_device_state *state,
++		struct wlr_drm_page_flip *page_flip, uint32_t flags, bool test_only) {
++	if (atomic_device_commit_once(drm, state, page_flip, flags, test_only)) {
++		return true;
++	}
++
++	uint64_t marked = 0;
++	for (size_t i = 0; i < state->connectors_len && i < 64; i++) {
++		struct wlr_drm_connector_state *cs = &state->connectors[i];
++		struct wlr_drm_crtc *crtc = cs->connector->crtc;
++		if (crtc != NULL && !crtc->x2_ctm_failed && cs->ctm != 0 && cs->ctm != crtc->ctm) {
++			crtc->x2_ctm_failed = true;
++			marked |= UINT64_C(1) << i;
++		}
++	}
++	if (marked == 0) {
++		return false;
++	}
++
++	bool ok = atomic_device_commit_once(drm, state, page_flip, flags, test_only);
++	for (size_t i = 0; i < state->connectors_len && i < 64; i++) {
++		if (!(marked & (UINT64_C(1) << i))) {
++			continue;
++		}
++		struct wlr_drm_crtc *crtc = state->connectors[i].connector->crtc;
++		if (ok) {
++			wlr_log(WLR_ERROR, "x2: CRTC %" PRIu32 " refused the colour matrix; "
++				"no night light on it", crtc->id);
++		} else {
++			crtc->x2_ctm_failed = false;
++		}
++	}
++	return ok;
++}
++
++void drm_atomic_x2_ctm_reset(struct wlr_drm_backend *drm) {
++	if (drm->iface != &atomic_iface || drm->session == NULL || !drm->session->active) {
++		return;
++	}
++	for (size_t i = 0; i < drm->num_crtcs; i++) {
++		struct wlr_drm_crtc *crtc = &drm->crtcs[i];
++		if (crtc->ctm == 0 || crtc->props.ctm == 0 || crtc->x2_ctm_failed) {
++			continue;
++		}
++		uint32_t identity = 0;
++		if (!create_ctm_blob(drm, 0, NULL, &identity)) {
++			continue;
++		}
++		drmModeAtomicReq *req = drmModeAtomicAlloc();
++		if (req != NULL) {
++			if (drmModeAtomicAddProperty(req, crtc->id, crtc->props.ctm, identity) < 0 ||
++					drmModeAtomicCommit(drm->fd, req, 0, NULL) != 0) {
++				wlr_log_errno(WLR_DEBUG, "x2: identity colour matrix not put back");
++			}
++			drmModeAtomicFree(req);
++		}
++		destroy_blob(drm, identity);
++	}
+ }
+ 
+ const struct wlr_drm_interface atomic_iface = {
+diff -ru a/backend/drm/drm.c b/backend/drm/drm.c
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -28,6 +28,7 @@
+ #include "types/wlr_output.h"
+ #include "util/env.h"
+ #include "config.h"
++#include "x2-ctm.h"
+ 
+ #if HAVE_LIBLIFTOFF
+ #include <libliftoff.h>
+@@ -391,6 +392,10 @@
+ 		drm->iface->finish(drm);
+ 	}
+ 
++	// x2: no dimmed or warmed screen left behind for the console or the next
++	// compositor (the kernel keeps a CRTC's matrix after we are gone)
++	drm_atomic_x2_ctm_reset(drm);
++
+ 	for (size_t i = 0; i < drm->num_crtcs; ++i) {
+ 		struct wlr_drm_crtc *crtc = &drm->crtcs[i];
+ 
+@@ -400,6 +405,9 @@
+ 		if (crtc->gamma_lut) {
+ 			drmModeDestroyPropertyBlob(drm->fd, crtc->gamma_lut);
+ 		}
++		if (crtc->ctm) {
++			drmModeDestroyPropertyBlob(drm->fd, crtc->ctm);
++		}
+ 	}
+ 
+ 	free(drm->crtcs);
+@@ -1038,6 +1046,15 @@
+ 	return gamma_lut_size;
+ }
+ 
++bool drm_connector_x2_ctm(struct wlr_drm_connector *conn) {
++	struct wlr_drm_crtc *crtc = conn->crtc;
++	return crtc != NULL && !crtc->x2_ctm_failed &&
++		conn->backend->iface == &atomic_iface &&
++		crtc->props.ctm != 0 && crtc->props.gamma_lut == 0 &&
++		strncmp(conn->name, "eDP-", 4) == 0 &&
++		getenv("X2_NO_CTM") == NULL;
++}
++
+ static size_t drm_connector_get_gamma_size(struct wlr_output *output) {
+ 	struct wlr_drm_connector *conn = get_drm_connector_from_output(output);
+ 	struct wlr_drm_backend *drm = conn->backend;
+@@ -1047,7 +1064,12 @@
+ 		return 0;
+ 	}
+ 
+-	return drm_crtc_get_gamma_lut_size(drm, crtc);
++	size_t size = drm_crtc_get_gamma_lut_size(drm, crtc);
++	if (size == 0 && drm_connector_x2_ctm(conn)) {
++		// x2: ramps are accepted and turned into the colour matrix
++		size = X2_CTM_GAMMA_SIZE;
++	}
++	return size;
+ }
+ 
+ static void realloc_crtcs(struct wlr_drm_backend *drm,
+diff -ru a/backend/drm/properties.c b/backend/drm/properties.c
+--- a/backend/drm/properties.c
++++ b/backend/drm/properties.c
+@@ -40,6 +40,7 @@
+ static const struct prop_info crtc_info[] = {
+ #define INDEX(name) (offsetof(struct wlr_drm_crtc_props, name) / sizeof(uint32_t))
+ 	{ "ACTIVE", INDEX(active) },
++	{ "CTM", INDEX(ctm) },
+ 	{ "GAMMA_LUT", INDEX(gamma_lut) },
+ 	{ "GAMMA_LUT_SIZE", INDEX(gamma_lut_size) },
+ 	{ "MODE_ID", INDEX(mode_id) },
+diff -ru a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -78,6 +78,10 @@
+ 	bool own_mode_id;
+ 	uint32_t mode_id;
+ 	uint32_t gamma_lut;
++	// x2: colour matrix blob (CTM) standing in for a missing gamma table;
++	// x2_ctm_failed once the kernel refused it, then left alone
++	uint32_t ctm;
++	bool x2_ctm_failed;
+ 
+ 	// Legacy only
+ 	int legacy_gamma_size;
+@@ -159,6 +163,7 @@
+ 	// used by atomic
+ 	uint32_t mode_id;
+ 	uint32_t gamma_lut;
++	uint32_t ctm; // x2
+ 	uint32_t fb_damage_clips;
+ 	int primary_in_fence_fd;
+ 	bool vrr_enabled;
+@@ -238,6 +243,10 @@
+ int handle_drm_event(int fd, uint32_t mask, void *data);
+ void destroy_drm_connector(struct wlr_drm_connector *conn);
+ bool drm_connector_is_cursor_visible(struct wlr_drm_connector *conn);
++// x2: true where the colour matrix stands in for the gamma table: the
++// built-in screen (eDP), atomic interface, CTM and no GAMMA_LUT, not refused
++// before, and X2_NO_CTM not set.
++bool drm_connector_x2_ctm(struct wlr_drm_connector *conn);
+ size_t drm_crtc_get_gamma_lut_size(struct wlr_drm_backend *drm,
+ 	struct wlr_drm_crtc *crtc);
+ void drm_lease_destroy(struct wlr_drm_lease *lease);
+diff -ru a/include/backend/drm/iface.h b/include/backend/drm/iface.h
+--- a/include/backend/drm/iface.h
++++ b/include/backend/drm/iface.h
+@@ -37,6 +37,8 @@
+ 
+ bool drm_atomic_connector_prepare(struct wlr_drm_connector_state *state,
+ 	bool modeset);
++// x2: put the identity colour matrix back on every CRTC that has one of ours
++void drm_atomic_x2_ctm_reset(struct wlr_drm_backend *drm);
+ void drm_atomic_connector_apply_commit(struct wlr_drm_connector_state *state);
+ void drm_atomic_connector_rollback_commit(struct wlr_drm_connector_state *state);
+ 
+diff -ru a/include/backend/drm/properties.h b/include/backend/drm/properties.h
+--- a/include/backend/drm/properties.h
++++ b/include/backend/drm/properties.h
+@@ -35,6 +35,7 @@
+ 	uint32_t vrr_enabled;
+ 	uint32_t gamma_lut;
+ 	uint32_t gamma_lut_size;
++	uint32_t ctm; // x2: colour matrix, stands in for a missing gamma table
+ 
+ 	// atomic-modesetting only

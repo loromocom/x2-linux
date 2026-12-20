@@ -1,0 +1,106 @@
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -24,6 +24,8 @@
+ 	double x_offset;
+ 	double y_offset;
+ 	struct wlr_surface *surface;
++	/* x2: this finger carries a move or resize a client asked for */
++	bool interactive;
+ 	struct wl_list link; /* seat.touch_points */
+ };
+ 
+@@ -105,6 +107,34 @@
+ 					wlr_cursor_warp_absolute(seat->cursor, &event->touch->base,
+ 						event->x, event->y);
+ 				}
++				/*
++				 * x2: the client has asked for a move or resize of the
++				 * window under this finger (see handle_touch_down). The
++				 * finger now carries it, as the pointer would: the
++				 * client is told once that its touch is over, and the
++				 * motion goes to the move, not to the client.
++				 */
++				if (touch_point_count == 1
++						&& (server.input_mode == LAB_INPUT_STATE_MOVE
++						|| server.input_mode == LAB_INPUT_STATE_RESIZE)) {
++					if (!touch_point->interactive) {
++						touch_point->interactive = true;
++						struct wlr_touch_point *wlr_point =
++							wlr_seat_touch_get_point(seat->wlr_seat,
++								event->touch_id);
++						if (wlr_point && wlr_point->client) {
++							wlr_seat_touch_notify_cancel(
++								seat->wlr_seat, wlr_point->client);
++						}
++					}
++					double unused_x, unused_y;
++					cursor_process_motion(event->time_msec,
++						&unused_x, &unused_y);
++					return;
++				}
++				if (touch_point->interactive) {
++					return;
++				}
+ 				wlr_seat_touch_notify_motion(seat->wlr_seat, event->time_msec,
+ 					event->touch_id, sx, sy);
+ 			} else {
+@@ -176,6 +206,17 @@
+ 		if (touch_point_count == 1) {
+ 			wlr_cursor_warp_absolute(seat->cursor, &event->touch->base,
+ 				event->x, event->y);
++			/*
++			 * x2: note the window and the place, as a pointer press
++			 * does. A window that draws its own title bar (GTK 4)
++			 * asks to be moved when it is dragged there, and
++			 * interactive_begin() only starts a move for the window
++			 * noted here; without this a finger could not drag one.
++			 */
++			struct cursor_context ctx = get_cursor_context();
++			if (view && ctx.view == view) {
++				interactive_set_grab_context(&ctx);
++			}
+ 		}
+ 		wlr_seat_touch_notify_down(seat->wlr_seat, touch_point->surface,
+ 			event->time_msec, event->touch_id, sx, sy);
+@@ -202,8 +243,20 @@
+ 	wl_list_for_each_safe(touch_point, tmp, &seat->touch_points, link) {
+ 		if (touch_point->touch_id == event->touch_id) {
+ 			if (touch_point->surface) {
+-				wlr_seat_touch_notify_up(seat->wlr_seat, event->time_msec,
+-					event->touch_id);
++				/*
++				 * x2: a finger on a client's window ends the move
++				 * or resize that client asked for, also one it
++				 * never got to carry (lifted before it moved).
++				 */
++				if (server.grabbed_view
++						&& (server.input_mode == LAB_INPUT_STATE_MOVE
++						|| server.input_mode == LAB_INPUT_STATE_RESIZE)) {
++					interactive_finish(server.grabbed_view);
++				}
++				if (!touch_point->interactive) {
++					wlr_seat_touch_notify_up(seat->wlr_seat,
++						event->time_msec, event->touch_id);
++				}
+ 			} else {
+ 				cursor_emulate_button(seat, BTN_LEFT,
+ 					WL_POINTER_BUTTON_STATE_RELEASED, event->time_msec);
+@@ -241,6 +294,18 @@
+ 		return;
+ 	}
+ 
++	if (cancelled->interactive) {
++		/* x2: it carried a move or resize; end that where it is */
++		if (server.grabbed_view
++				&& (server.input_mode == LAB_INPUT_STATE_MOVE
++				|| server.input_mode == LAB_INPUT_STATE_RESIZE)) {
++			interactive_cancel(server.grabbed_view);
++		}
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++
+ 	if (!cancelled->surface) {
+ 		/*
+ 		 * The touch was a pointer press on labwc's own parts. Let the

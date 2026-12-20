@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Installed as /usr/share/polkit-1/actions/x2.sudoless.policy by
+     setup-lxqt.sh. Switching passwordless sudo on (pkexec x2-sudoless on, from
+     the settings window) asks for the password every time, and only at the
+     tablet's own screen: not over SSH, not from a session that is not in front. -->
+<policyconfig>
+  <action id="x2.sudoless">
+    <description>Passwordless sudo</description>
+    <message>Your password is needed to switch passwordless sudo on</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/x2-sudoless</annotate>
+  </action>
+</policyconfig>

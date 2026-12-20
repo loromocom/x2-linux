@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""x2-shelf.py: make the LXQt panel a shelf. Run by setup-lxqt.sh (step 8g)
+with the panel stopped, because the panel rewrites panel.conf itself.
+
+- Theme ~/.local/share/lxqt/themes/x2-dark: a copy of the packaged "Leech"
+  theme with the panel part of lxqt-panel.qss rewritten: the greys of the
+  labwc title bars, flat buttons, a wider menu button, a line under running
+  programs (bright under the one in front).
+  Colours with transparency must be written rgba(r, g, b, a): Qt style
+  sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
+- panel.conf [taskbar]: icons only, 44 wide, grouped by program.
+- panel.conf [panel1]: hidable=true (auto-hide).
+- lxqt.conf: theme=x2-dark.
+"""
+import os, shutil
+home = os.path.expanduser("~")
+src = "/usr/share/lxqt/themes/Leech"
+dst = home + "/.local/share/lxqt/themes/x2-dark"
+if not os.path.exists(dst):
+    shutil.copytree(src, dst)       # the other parts (notifications, ...) stay Leech's
+q = open(src + "/lxqt-panel.qss").read()
+a = q.index("/* Panel */"); b = q.index("/* Tooltips */")
+c = q.index("/* Start Menus */"); d = q.index("/* Menu theming */")
+panel = '''/* Panel: same greys as the labwc title bars (themerc-override). */
+LXQtPanel, LXQtPanel #BackgroundWidget {
+    color: #e1e6e6;
+    background: #232323;
+}
+LXQtPanel[position="Top"] #BackgroundWidget { border-bottom: 1px solid #3c3c3c; }
+LXQtPanel[position="Bottom"] #BackgroundWidget { border-top: 1px solid #3c3c3c; }
+LXQtPanel[position="Left"] #BackgroundWidget { border-left: 1px solid #3c3c3c; }
+LXQtPanel[position="Right"] #BackgroundWidget { border-right: 1px solid #3c3c3c; }
+
+Plugin, Plugin > QToolButton, Plugin > QWidget > QToolButton,
+Plugin > QWidget > QToolButton > QWidget > QToolButton {
+    color: #e1e6e6;
+    background: transparent;
+    margin: 0px;
+    padding: 0px;
+    border: 0px solid transparent;
+}
+
+'''
+shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
+#MainMenu,
+#FancyMenu {
+    color: #e1e6e6;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    margin: 3px 4px 3px 4px;
+    padding: 0px 8px;
+    min-width: 30px;
+    qproperty-icon: url(assets/menus/mainmenu.svg);
+}
+#MainMenu:hover, #FancyMenu:hover { background: rgba(255, 255, 255, 32); }
+#MainMenu:pressed, #FancyMenu:pressed { background: rgba(255, 255, 255, 53); }
+
+#QuickLaunchPlaceHolder {
+    color: #808080;
+    background: transparent;
+    padding: 2px;
+    margin: 2px;
+}
+
+/* Shelf: quick launch and running programs look alike; a line under a
+   button marks a running program, brighter for the one in front. */
+#QuickLaunch QToolButton,
+#TaskBar QToolButton,
+#DesktopSwitch QToolButton {
+    color: #e1e6e6;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 6px;
+    margin: 3px 2px 2px 2px;
+    padding: 2px 6px;
+}
+#TaskBar QToolButton { border-bottom: 2px solid #707070; }
+
+#QuickLaunch QToolButton:hover,
+#TaskBar QToolButton:hover,
+#DesktopSwitch QToolButton:hover { background: rgba(255, 255, 255, 32); }
+
+#QuickLaunch QToolButton:pressed { background: rgba(255, 255, 255, 53); }
+
+#TaskBar QToolButton:on,
+#TaskBar QToolButton:pressed,
+#TaskBar QToolButton:on:pressed {
+    background: rgba(255, 255, 255, 38);
+    border-bottom: 2px solid #e1e6e6;
+}
+
+#TaskBar QToolButton[urgent="true"],
+#DesktopSwitch QToolButton[urgent="true"] {
+    background: #c0392b;
+    border-bottom: 2px solid #ffffff;
+}
+
+#ShowDesktop { padding: 2px; }
+
+'''
+head = "/*\n    x2-dark: the Leech theme with a flat panel (shelf), written by setup-lxqt.sh.\n*/\n\n"
+rest = q[d:]
+# The clock's hover: the same grey as the buttons, not Leech's blue gradient.
+e = rest.index("#WorldClock:hover {"); f = rest.index("#WorldClockContent {")
+rest = rest[:e] + """#WorldClock:hover {
+    color: #e1e6e6;
+    background: rgba(255, 255, 255, 32);
+    border: none;
+    border-radius: 6px;
+}
+
+""" + rest[f:]
+open(dst + "/lxqt-panel.qss", "w").write(head + panel + q[b:c] + shelf + rest)
+
+def setkey(path, section, key, value):
+    L = open(path).read().split("\n"); out = []; insec = False; done = False
+    for line in L:
+        if line.startswith("["):
+            if insec and not done: out.append("%s=%s" % (key, value)); done = True
+            insec = (line == "[%s]" % section)
+        if insec and line.startswith(key + "="):
+            line = "%s=%s" % (key, value); done = True
+        out.append(line)
+    if not done:
+        if not insec: out.append("[%s]" % section)
+        out.append("%s=%s" % (key, value))
+    open(path, "w").write("\n".join(out))
+p = home + "/.config/lxqt/panel.conf"
+for path in (p, home + "/.config/lxqt/lxqt.conf"):
+    if os.path.exists(path) and not os.path.exists(path + ".x2-before-shelf"):
+        shutil.copy2(path, path + ".x2-before-shelf")
+for k, v in (("buttonStyle", "Icon"), ("buttonWidth", "44"), ("groupingEnabled", "true"),
+             ("iconByClass", "true"), ("showGroupOnHover", "false")):
+    setkey(p, "taskbar", k, v)
+# Auto-hide: the panel leaves a thin line at the bottom and windows get its
+# height. It comes back when the pointer touches the bottom edge or, by
+# finger, on a swipe up from that edge (x2-gestures and our panel build).
+setkey(p, "panel1", "hidable", "true")
+setkey(home + "/.config/lxqt/lxqt.conf", "General", "theme", "x2-dark")
+print("ok")

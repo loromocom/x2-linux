@@ -1,0 +1,116 @@
+#!/bin/sh
+# x2-setting: the few system switches that the settings menu (x2-settings)
+# flips as root. Installed as /usr/local/sbin/x2-setting by setup-lxqt.sh,
+# with /etc/sudoers.d/50-x2-setting letting the tablet's user run this one
+# program, and nothing else, without a password. It takes fixed words only.
+#   x2-setting cover-sleep on|off   keyboard cover unpowered while asleep
+#   x2-setting bt-sleep on|off      Bluetooth off while asleep
+#   x2-setting charge-cap on|off    battery charge limit (off: charge to 100%
+#                                   until "on" or the next boot)
+#   x2-setting restart gestures     start the touch gestures service again
+#   x2-setting sudoless off         passwordless sudo off. There is no "on" here,
+#                                   on purpose: see x2-sudoless
+#   x2-setting mic on|off           microphone. Off takes the recording device
+#                                   away from every user (a udev rule, so it
+#                                   holds over restarts); root can still open
+#                                   it. Sound still plays: see x2-pulseaudio.
+#                                   "on" is refused when asked from a
+#                                   remote login (SSH): the switch is the
+#                                   owner's, at the tablet
+#   x2-setting ssh on|off           remote access (the SSH service). Off also
+#                                   ends the remote logins that are open
+#   x2-setting hibernate            save memory to /swapfile and power off, after
+#                                   checking that the boot image knows where the
+#                                   file is (setup-hardware.sh, step 17)
+hibernate() {
+    off=
+    for x in $(cat /proc/cmdline); do
+        case "$x" in resume_offset=*) off=${x#resume_offset=} ;; esac
+    done
+    [ -n "$off" ] || { echo "Hibernation is not set up: no resume_offset on the kernel command line (run setup-hardware.sh, then restart)." >&2; exit 1; }
+    grep -q '^/swapfile ' /proc/swaps || { echo "Hibernation: /swapfile is not switched on." >&2; exit 1; }
+    now=$(filefrag -v /swapfile 2>/dev/null | awk '$1 == "0:" { sub(/\.\./, "", $4); print $4; exit }')
+    [ "$now" = "$off" ] || { echo "Hibernation: /swapfile has moved (it starts at $now, the boot image says $off). Run setup-hardware.sh, then restart." >&2; exit 1; }
+    # A session that began with a restart which was not a full power cycle
+    # (after a crash or a forced restart) has 32 MB less memory than the start
+    # that would resume it, and the kernel then refuses the image.
+    mem=$(dmesg 2>/dev/null | sed -n 's/.*Memory: [0-9]*K\/\([0-9]*\)K.*/\1/p' | head -n 1)
+    if [ -n "$mem" ] && [ "$mem" -lt 8382464 ]; then
+        echo "Hibernation: this session began after a crash or a forced restart and could not be resumed. Restart first." >&2; exit 1
+    fi
+    exec systemctl hibernate
+}
+# True when asked from a remote login (SSH).
+remote() {
+    s=$(sed -n 's/.*\/session-\([^/]*\)\.scope.*/\1/p' /proc/self/cgroup | head -n 1)
+    [ -n "$s" ] && [ "$(loginctl show-session "$s" -p Remote --value 2>/dev/null)" = yes ]
+}
+ssh_switch() {
+    if [ "$1" = on ]; then
+        systemctl enable --now sshd
+    else
+        systemctl disable --now sshd
+        for s in $(loginctl list-sessions --no-legend | awk '{ print $1 }'); do
+            [ "$(loginctl show-session "$s" -p Remote --value 2>/dev/null)" = yes ] && loginctl terminate-session "$s"
+        done
+        return 0
+    fi
+}
+MICRULE=/etc/udev/rules.d/72-x2-mic-off.rules
+# A copy of the sound cards' descriptions (ALSA UCM) with the devices that
+# record left out, for PulseAudio while the microphone is off: see
+# x2-pulseaudio. Made again at every "mic off", so it follows the package.
+nomic_ucm() {
+    src=/usr/share/alsa/ucm2; dst=/var/lib/x2-ucm2-nomic
+    [ -f $src/ucm.conf ] || return 0
+    rm -rf $dst.new; cp -a $src $dst.new || return 0
+    for f in $(grep -rl 'CapturePCM' $dst.new 2>/dev/null); do
+        # drop every SectionDevice block that names a CapturePCM and no PlaybackPCM
+        awk '
+            function flush() { if (n && !(cap && !play)) for (i = 1; i <= n; i++) print buf[i]; n = 0; cap = 0; play = 0 }
+            /^SectionDevice\./ { flush(); inblock = 1 }
+            inblock { buf[++n] = $0; if ($0 ~ /CapturePCM/) cap = 1; if ($0 ~ /PlaybackPCM/) play = 1; if ($0 ~ /^}/) { flush(); inblock = 0 }; next }
+            { print }
+            END { flush() }' "$f" > "$f.x2" && cat "$f.x2" > "$f"
+        rm -f "$f.x2"
+    done
+    rm -rf $dst; mv $dst.new $dst
+}
+mic() {
+    if [ "$1" = off ]; then
+        nomic_ucm
+        # After 70-uaccess.rules (which marks sound devices for the user at
+        # the screen) and before 73-seat-late.rules (which acts on the mark).
+        printf '%s\n' '# Microphone off (x2-setting mic off; the settings window). Removed by "mic on".' \
+            'SUBSYSTEM=="sound", KERNEL=="pcmC*D*c", TAG-="uaccess", MODE="0000"' > $MICRULE
+    else
+        if remote; then
+            echo "x2-setting: the microphone is switched on at the tablet only, not from a remote login." >&2; exit 1
+        fi
+        rm -f $MICRULE
+        # The mode is not put back by udev itself; the user's entry on the
+        # device is (by the change event below).
+        for n in /dev/snd/pcmC*D*c; do [ -e "$n" ] && chmod 660 "$n"; done
+    fi
+    udevadm control --reload
+    udevadm trigger --action=change --subsystem-match=sound --sysname-match='pcmC*D*c'
+    udevadm settle -t 5
+    [ "$1" = off ] && for n in /dev/snd/pcmC*D*c; do [ -e "$n" ] && chmod 000 "$n"; done
+    return 0
+}
+case "$1 $2" in
+    "cover-sleep on")   touch /etc/x2-cover-off-in-sleep ;;
+    "cover-sleep off")  rm -f /etc/x2-cover-off-in-sleep ;;
+    "bt-sleep on")      touch /etc/x2-bt-off-in-sleep ;;
+    "bt-sleep off")     rm -f /etc/x2-bt-off-in-sleep ;;
+    "charge-cap on")    exec /usr/local/sbin/x2-charge-cap on ;;
+    "charge-cap off")   exec /usr/local/sbin/x2-charge-cap off ;;
+    "restart gestures") exec systemctl restart x2-gestures.service ;;
+    "ssh on")           ssh_switch on ;;
+    "ssh off")          ssh_switch off ;;
+    "mic on")           mic on ;;
+    "mic off")          mic off ;;
+    "sudoless off")     exec /usr/local/sbin/x2-sudoless off ;;
+    "hibernate ")       hibernate ;;
+    *) echo "usage: x2-setting cover-sleep|bt-sleep|charge-cap|mic|ssh on|off, or: restart gestures, or: sudoless off, or: hibernate" >&2; exit 2 ;;
+esac

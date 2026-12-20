@@ -1,0 +1,33 @@
+#!/bin/sh
+# x2-sudoless on|off|status: passwordless sudo for the setup account, as a
+# switch. Installed as /usr/local/sbin/x2-sudoless by setup-lxqt.sh.
+# Setup work over SSH (an AI coding agent's, mostly) logs in as "agent", an
+# account of its own that cannot read the owner's home (setup-hardware.sh,
+# step 18). Passwordless sudo for it is /etc/sudoers.d/99-x2-setup: with it
+# the account is root and nothing is closed to it, so it is best off when no
+# such work is going on. The owner's own account never gets it.
+#   off     removes the file. The settings window does this through
+#           x2-setting, without a password: it takes rights away.
+#   on      writes the file. Only for root, and in practice only through
+#           "pkexec x2-sudoless on": the desktop then asks for the password
+#           (/usr/share/polkit-1/actions/x2.sudoless.policy allows that at the
+#           tablet's own screen only, not over SSH). x2-setting does not offer
+#           "on": it runs without a password, and the switch would be no
+#           protection at all.
+#   status  prints on or off.
+F=/etc/sudoers.d/99-x2-setup
+case "$1" in
+on)
+    [ "$(id -u)" = 0 ] || { echo "x2-sudoless: on needs root (pkexec x2-sudoless on)" >&2; exit 1; }
+    who=agent
+    grep -q "^$who:" /etc/passwd || { echo "x2-sudoless: there is no account \"$who\" (setup-hardware.sh, step 18)" >&2; exit 1; }
+    t=$(mktemp) || exit 1
+    echo "$who ALL=(ALL) NOPASSWD: ALL" > "$t"
+    if visudo -cf "$t" >/dev/null; then install -m440 -o root -g root "$t" $F; rc=$?
+    else echo "x2-sudoless: line refused by visudo" >&2; rc=1; fi
+    rm -f "$t"; exit $rc
+    ;;
+off)    rm -f $F ;;
+status) [ -e $F ] && echo on || echo off ;;
+*)      echo "usage: x2-sudoless on|off|status" >&2; exit 2 ;;
+esac

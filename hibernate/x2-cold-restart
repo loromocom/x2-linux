@@ -1,0 +1,23 @@
+#!/bin/sh
+# x2-cold-restart: make a restart a full power cycle.
+# After an ordinary restart the firmware hands the kernel 32 MB less memory
+# than after a power-off, and a hibernation image only resumes on the amount
+# of memory it was made with; the start that resumes always follows a
+# power-off. So a session begun by an ordinary restart could not be resumed.
+# Here the embedded controller is asked to restart itself, which takes the
+# power from the main processor and gives it back: the tablet starts as after
+# a power-off, by itself. If the controller refuses, the ordinary restart
+# goes on.
+# Tried first and not working on this tablet (18 Dec): "ectool
+# reboot_ap_on_g3" followed by a power-off; the controller accepts the request
+# and the tablet stays off.
+# systemd runs this at the end of a shutdown, with the kind of shutdown as $1;
+# file systems are already unmounted or read-only by then.
+# Installed by setup-hardware.sh (step 17).
+[ "$1" = reboot ] || exit 0
+[ -x /usr/local/sbin/ectool ] || exit 0
+sync
+/usr/local/sbin/ectool reboot_ec cold >/dev/null 2>&1
+# Still here after a few seconds: refused. Let the ordinary restart happen.
+sleep 5
+exit 0

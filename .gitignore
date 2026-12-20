@@ -1,0 +1,8 @@
+# Never commit: the tablet snapshot holds the Wi-Fi password and other secrets
+snapshots/
+# Large download, available from the project site
+image/
+# Saved wiki pages: kept beside the repository, not published
+*Nura Wiki.html
+.DS_Store
+__pycache__/

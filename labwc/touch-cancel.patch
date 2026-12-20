@@ -1,0 +1,106 @@
+--- a/include/labwc.h	2026-12-17 02:43:41
++++ b/include/labwc.h	2026-12-17 02:43:41
+@@ -126,6 +126,7 @@
+ 
+ 	struct wl_listener touch_down;
+ 	struct wl_listener touch_up;
++	struct wl_listener touch_cancel;
+ 	struct wl_listener touch_motion;
+ 	struct wl_listener touch_frame;
+ 
+--- a/src/input/touch.c	2026-12-17 02:43:41
++++ b/src/input/touch.c	2026-12-17 02:43:41
+@@ -216,11 +216,85 @@
+ 	}
+ }
+ 
++/*
++ * x2: a touch can also end by being cancelled: libinput does that to every
++ * finger on the screen when the pen comes into range, and to a contact the
++ * screen reports as a palm. Without this handler the point stayed in
++ * seat->touch_points for good, and every later touch on a title bar counted
++ * as a second finger: the pointer was no longer moved to it.
++ */
++static void
++handle_touch_cancel(struct wl_listener *listener, void *data)
++{
++	struct seat *seat = wl_container_of(listener, seat, touch_cancel);
++	struct wlr_touch_cancel_event *event = data;
++
++	struct touch_point *cancelled = NULL;
++	struct touch_point *touch_point, *tmp;
++	wl_list_for_each(touch_point, &seat->touch_points, link) {
++		if (touch_point->touch_id == event->touch_id) {
++			cancelled = touch_point;
++			break;
++		}
++	}
++	if (!cancelled) {
++		return;
++	}
++
++	if (!cancelled->surface) {
++		/*
++		 * The touch was a pointer press on labwc's own parts. Let the
++		 * button go (which also ends a move or resize), but not as a
++		 * click: the touch was not meant.
++		 */
++		struct mousebind *mousebind;
++		wl_list_for_each(mousebind, &rc.mousebinds, link) {
++			if (mousebind->button == BTN_LEFT) {
++				mousebind->pressed_in_context = false;
++			}
++		}
++		cursor_emulate_button(seat, BTN_LEFT,
++			WL_POINTER_BUTTON_STATE_RELEASED, event->time_msec);
++		ssd_update_hovered_button(NULL);
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++
++	/*
++	 * The touch went to a client. wl_touch.cancel ends all touches of that
++	 * client at once, and wlroots drops all of its points, so drop ours
++	 * for that client too.
++	 */
++	struct wlr_touch_point *wlr_point =
++		wlr_seat_touch_get_point(seat->wlr_seat, event->touch_id);
++	struct wlr_seat_client *client = wlr_point ? wlr_point->client : NULL;
++	if (!client) {
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++	wl_list_for_each_safe(touch_point, tmp, &seat->touch_points, link) {
++		if (!touch_point->surface) {
++			continue;
++		}
++		wlr_point = wlr_seat_touch_get_point(seat->wlr_seat,
++			touch_point->touch_id);
++		if (touch_point == cancelled
++				|| (wlr_point && wlr_point->client == client)) {
++			wl_list_remove(&touch_point->link);
++			zfree(touch_point);
++		}
++	}
++	wlr_seat_touch_notify_cancel(seat->wlr_seat, client);
++}
++
+ void
+ touch_init(struct seat *seat)
+ {
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_down);
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_up);
++	CONNECT_SIGNAL(seat->cursor, seat, touch_cancel);
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_motion);
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_frame);
+ }
+@@ -230,6 +304,7 @@
+ {
+ 	wl_list_remove(&seat->touch_down.link);
+ 	wl_list_remove(&seat->touch_up.link);
++	wl_list_remove(&seat->touch_cancel.link);
+ 	wl_list_remove(&seat->touch_motion.link);
+ 	wl_list_remove(&seat->touch_frame.link);
+ }

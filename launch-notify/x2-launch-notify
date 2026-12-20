@@ -1,0 +1,143 @@
+#!/bin/sh
+# x2-launch-notify: "Opening <program>…" while a program starts.
+#
+# Installed as /usr/local/bin/x2-launch-notify by setup-lxqt.sh (step 8f) and
+# run by the user unit x2-launch-notify.service. Off switch:
+#     systemctl --user disable --now x2-launch-notify
+#
+# Neither labwc nor the LXQt panel shows that a program is loading, so a tap
+# on a menu entry or a quick-launch icon gave no sign for many seconds.
+# This watches the program files named by the menu entries (.desktop files);
+# the kernel reports when one is opened to be run (inotify, no polling). It
+# then shows a notification and closes it again as soon as a new window
+# appears or the focus moves, or after WAIT seconds.
+#
+# It covers every way of starting a program: panel menu, quick launch,
+# launcher, file manager. It stays quiet when the program is already running
+# (a second window comes quickly, and Firefox runs its own file again for
+# every tab).
+#
+# The list of programs is read once at start: after installing a program,
+# restart the unit (or log out and in).
+#
+#   x2-launch-notify           run the watcher
+#   x2-launch-notify table     print the program table and exit (for checking)
+
+WAIT=${X2_LAUNCH_WAIT:-10}        # seconds before the notice goes by itself
+QUIET=${X2_LAUNCH_QUIET:-15}      # seconds of silence after the session starts
+# Programs with a menu entry that are not started by hand or show no window.
+# lxqt-leave: its menu is not an ordinary window, so the notice would stay.
+SKIP="lxqt-panel Xwayland squeekboard nm-applet openbox xscreensaver gcr-prompter lxqt-leave"
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}/x2-launch-notify"
+TABLE="$RUN/table"
+
+# Print "path<TAB>name<TAB>icon" for every menu entry worth announcing.
+build_table() {
+    for f in /usr/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop; do
+        [ -r "$f" ] || continue
+        awk '
+            /^\[/ { main = ($0 == "[Desktop Entry]") ; next }
+            !main { next }
+            /^Name=/      && name == "" { name = substr($0, 6) }
+            /^Icon=/      && icon == "" { icon = substr($0, 6) }
+            /^Exec=/      && exec == "" { exec = substr($0, 6) }
+            /^NoDisplay=true/ || /^Hidden=true/ || /^Terminal=true/ { skip = 1 }
+            /^Type=/ && $0 != "Type=Application" { skip = 1 }
+            END {
+                if (skip || exec == "" || name == "") exit
+                # Several entries can start one program ("QTerminal" and
+                # "QTerminal Drop-down"): one without options ranks first.
+                args = (exec ~ /[ \t]-/) ? 1 : 0
+                if (substr(exec, 1, 1) == "\"") { sub(/^"/, "", exec); sub(/".*/, "", exec) }
+                else sub(/[ \t].*/, "", exec)
+                gsub(/\t/, " ", name)
+                printf "%s\t%s\t%s\t%s\n", args, exec, name, icon
+            }' "$f"
+    done | sort -s -k1,1n | cut -f2- | while IFS="$(printf '\t')" read -r cmd name icon; do
+        case "$cmd" in
+            /*) path=$cmd ;;
+            *)  path=$(command -v "$cmd" 2>/dev/null) || continue ;;
+        esac
+        path=$(readlink -f "$path" 2>/dev/null) || continue
+        [ -f "$path" ] || continue
+        case " $SKIP " in *" ${path##*/} "*) continue ;; esac
+        printf '%s\t%s\t%s\n' "$path" "$name" "$icon"
+    done | awk -F '\t' '!seen[$1]++'      # first entry for a program wins
+}
+
+# Seconds since process $1 started.
+age() {
+    awk -v up="$(cut -d' ' -f1 /proc/uptime)" '
+        { sub(/^.*\) /, ""); printf "%d\n", up - $20 / 100 }' "/proc/$1/stat" 2>/dev/null
+}
+
+# Is the program already running (a process of that name older than 2 s)?
+already_running() {
+    re=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+    for p in $(pgrep -f "(^|/)$re( |\$)"); do
+        a=$(age "$p")
+        [ -n "$a" ] && [ "$a" -gt 2 ] && return 0
+    done
+    return 1
+}
+
+windows() { wlrctl toplevel list 2>/dev/null | wc -l; }
+focused() { wlrctl toplevel list state:focused 2>/dev/null; }
+
+notify() {      # name icon -> prints the notification's number
+    busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+        org.freedesktop.Notifications Notify 'susssasa{sv}i' \
+        x2-launch-notify 0 "$2" "Opening $1…" "" 0 0 "$((WAIT * 1000))" 2>/dev/null | cut -d' ' -f2
+}
+
+announce() {    # path
+    base=${1##*/}
+    flag="$RUN/$base.busy"
+    [ -e "$flag" ] && return                     # this start is announced already
+    line=$(grep -F "$1	" "$TABLE" | head -n 1)
+    [ -n "$line" ] || return
+    already_running "$base" && return
+    : > "$flag"
+    name=$(printf '%s' "$line" | cut -f2)
+    icon=$(printf '%s' "$line" | cut -f3)
+    n0=$(windows); f0=$(focused)
+    id=$(notify "$name" "$icon")
+    (
+        i=0
+        while [ "$i" -lt $((WAIT * 3)) ]; do
+            sleep 0.33
+            [ "$(windows)" -gt "$n0" ] && break
+            [ "$(focused)" != "$f0" ] && break
+            i=$((i + 1))
+        done
+        [ -n "$id" ] && busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+            org.freedesktop.Notifications CloseNotification u "$id" >/dev/null 2>&1
+        rm -f "$flag"
+    ) &
+}
+
+mkdir -p "$RUN"
+rm -f "$RUN"/*.busy
+build_table > "$TABLE"
+
+if [ "${1:-}" = table ]; then
+    cat "$TABLE"
+    exit 0
+fi
+
+[ -s "$TABLE" ] || { echo "x2-launch-notify: no programs found" >&2; exit 1; }
+
+# Wait for the desktop, then let the programs that start with it settle.
+until wlrctl toplevel list >/dev/null 2>&1; do sleep 2; done
+sleep "$QUIET"
+
+# One regular expression of all program paths; the folders that hold them.
+pattern="^($(cut -f1 "$TABLE" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd '|' -))\$"
+dirs=$(cut -f1 "$TABLE" | sed 's|/[^/]*$||' | sort -u)
+
+# shellcheck disable=SC2086  # $dirs is a list of folders, one per word
+inotifywait -m -q -e open --format '%w%f' --include "$pattern" $dirs |
+while read -r path; do
+    announce "$path"
+done

@@ -1,0 +1,120 @@
+diff --git a/libfprint/drivers/crfpmoc/crfpmoc.c b/libfprint/drivers/crfpmoc/crfpmoc.c
+index eed034fa..337ed00c 100644
+--- a/libfprint/drivers/crfpmoc/crfpmoc.c
++++ b/libfprint/drivers/crfpmoc/crfpmoc.c
+@@ -140,6 +140,9 @@ enum {
+   KEYS_STATES,
+ };
+ 
++#include <sys/random.h>
++#define CRFPMOC_SEED_FILE "/var/lib/fprint/crfpmoc-seed"
++
+ static const FpIdEntry crfpmoc_id_table[] = {
+   {.udev_types = FPI_DEVICE_UDEV_SUBTYPE_MISC, .misc_name = "cros_fp"},
+   {.udev_types = 0}
+@@ -402,8 +405,9 @@ crfpmoc_umockdev_record (FpiDeviceCrfpMoc *self, int res,
+  * requested the poll is passed as an argument. Use the private data
+  * to see if a timeout is active.
+  */
++/* x2: a pollable source calls back with (stream, user_data), not (user_data). */
+ static gboolean
+-crfpmoc_read_bytes (gpointer user_data)
++crfpmoc_read_bytes (GObject *pollable_stream, gpointer user_data)
+ {
+   g_autoptr(GError) error = NULL;
+   FpiSsm *ssm = user_data;
+@@ -593,7 +597,7 @@ crfpmoc_eventmask_cb (CrfpMocEcTransfer *transfer, GAsyncResult *res, gpointer u
+   GSource *poll_source = g_pollable_input_stream_create_source (
+     G_POLLABLE_INPUT_STREAM (data->poll_input_stream),
+     fpi_device_get_cancellable (device));
+-  g_source_set_callback (poll_source, crfpmoc_read_bytes, ssm, NULL);
++  g_source_set_callback (poll_source, G_SOURCE_FUNC (crfpmoc_read_bytes), ssm, NULL);
+   data->poll_source = g_source_attach (poll_source, NULL);
+ }
+ 
+@@ -723,7 +727,7 @@ crfpmoc_clear_storage_cb (CrfpMocEcTransfer *transfer, GAsyncResult *res, gpoint
+       data->clear_step = 1;
+       p.mode = CRFPMOC_FP_MODE_RESET_SENSOR;
+       new_transfer = crfpmoc_ec_transfer_new_cmd (device, CRFPMOC_EC_CMD_FP_MODE, 0,
+-                                                  &p, sizeof (p), 0);
++                                                  &p, sizeof (p), sizeof (struct crfpmoc_ec_response_fp_mode));
+       crfpmoc_ec_transfer_submit_cmd (new_transfer, fpi_device_get_cancellable (device),
+                                       crfpmoc_clear_storage_cb, ssm);
+     }
+@@ -1044,8 +1048,34 @@ crfpmoc_init_keys (FpiDeviceCrfpMoc *self)
+     }
+   else
+     {
+-      for (size_t i = 0; i < sizeof (self->seed); i++)
+-        self->seed[i] = (guint8) g_random_int_range (0, 256);
++      /* x2: the controller takes a seed once per power-up and encrypts the
++       * templates with it, so a new random seed after every reboot makes the
++       * saved templates unreadable (upload fails with UNAVAILABLE). Keep one
++       * seed in a root-only file instead. */
++      g_autofree gchar *saved = NULL;
++      gsize saved_len = 0;
++
++      if (g_file_get_contents (CRFPMOC_SEED_FILE, &saved, &saved_len, NULL) &&
++          saved_len == sizeof (self->seed))
++        {
++          memcpy (self->seed, saved, sizeof (self->seed));
++          fp_dbg ("crfpmoc_init_keys: seed read from " CRFPMOC_SEED_FILE);
++        }
++      else
++        {
++          g_autoptr(GError) seed_error = NULL;
++
++          if (getrandom (self->seed, sizeof (self->seed), 0) != sizeof (self->seed))
++            for (size_t i = 0; i < sizeof (self->seed); i++)
++              self->seed[i] = (guint8) g_random_int_range (0, 256);
++
++          if (!g_file_set_contents_full (CRFPMOC_SEED_FILE, (const gchar *) self->seed,
++                                         sizeof (self->seed),
++                                         G_FILE_SET_CONTENTS_CONSISTENT, 0600, &seed_error))
++            fp_warn ("crfpmoc_init_keys: seed not saved: %s", seed_error->message);
++          else
++            fp_dbg ("crfpmoc_init_keys: new seed saved to " CRFPMOC_SEED_FILE);
++        }
+ 
+       for (size_t i = 0; i < sizeof (self->context); i++)
+         self->context[i] = (guint8) g_random_int_range (0, 256);
+@@ -1339,7 +1369,7 @@ handle_enroll_reset (FpiSsm *ssm)
+   CrfpMocEcTransfer *transfer;
+ 
+   transfer = crfpmoc_ec_transfer_new_cmd (device, CRFPMOC_EC_CMD_FP_MODE, 0,
+-                                          &p, sizeof (p), 0);
++                                          &p, sizeof (p), sizeof (struct crfpmoc_ec_response_fp_mode));
+   crfpmoc_ec_transfer_submit_cmd (transfer, NULL, crfpmoc_ssm_ec_transfer_cb, ssm);
+ }
+ 
+@@ -1611,7 +1641,7 @@ handle_verify_reset (FpiSsm *ssm)
+   CrfpMocEcTransfer *transfer;
+ 
+   transfer = crfpmoc_ec_transfer_new_cmd (device, CRFPMOC_EC_CMD_FP_MODE, 0,
+-                                          &p, sizeof (p), 0);
++                                          &p, sizeof (p), sizeof (struct crfpmoc_ec_response_fp_mode));
+   crfpmoc_ec_transfer_submit_cmd (transfer, NULL, crfpmoc_ssm_ec_transfer_cb, ssm);
+ }
+ 
+@@ -1841,7 +1871,7 @@ crfpmoc_clear_storage_run_state (FpiSsm *ssm, FpDevice *device)
+       data->clear_step = 0;
+ 
+       transfer = crfpmoc_ec_transfer_new_cmd (device, CRFPMOC_EC_CMD_FP_MODE, 0,
+-                                              &p, sizeof (p), 0);
++                                              &p, sizeof (p), sizeof (struct crfpmoc_ec_response_fp_mode));
+       crfpmoc_ec_transfer_submit_cmd (transfer, fpi_device_get_cancellable (device),
+                                       crfpmoc_clear_storage_cb, ssm);
+       break;
+diff --git a/tests/meson.build b/tests/meson.build
+index 35363291..82099495 100644
+--- a/tests/meson.build
++++ b/tests/meson.build
+@@ -293,7 +293,7 @@ else
+         args: ['-c', 'exit 77']
+     )
+ 
+-    foreach driver_test: drivers_tests
++    foreach driver_test, driver_test_info: drivers_tests
+         test(driver_test,
+             sh,
+             args: ['-c', 'exit 77']
