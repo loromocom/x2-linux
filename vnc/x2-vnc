@@ -74,7 +74,9 @@ serve() {
     # -R: a viewer's window size never changes the tablet's display mode.
     # -r: draw the pointer into the picture. Sent separately it is a 512x512
     #     image here, and TigerVNC gives up on it ("Too big cursor").
-    exec wayvnc -R -r -C "$conf" -S "$ctl" 0.0.0.0:5900
+    # Started again while "small" is on (a new password): stay with that screen.
+    if has_small; then set -- -o x2-vnc; else set --; fi
+    exec wayvnc -R -r "$@" -C "$conf" -S "$ctl" 0.0.0.0:5900
 }
 
 is_on() { systemctl --user -q is-active x2-vnc.service; }
@@ -99,16 +101,19 @@ turn_on() {
     is_on || die "it did not stay up; see: systemctl --user status x2-vnc"
 }
 
-turn_off() { systemctl --user -q disable --now x2-vnc.service; }
+turn_off() {
+    if has_small; then (full) >/dev/null || true; fi
+    systemctl --user -q disable --now x2-vnc.service
+}
 
 # The panel has no smaller mode. So labwc makes a virtual screen of 1080x720 over
 # the same part of the desktop (scale 0.875, where the panel has 1.75), and
 # wayvnc sends that one; the panel stays as it is. labwc adds and removes it only
 # by an action, bound to two keys no keyboard here has (rc.xml, setup-lxqt.sh).
 # Do not switch the panel off and on around this: labwc 0.20.3 crashed on that
-# in a test (22 Dec 2026). Lasts until "full" or the end of the session.
+# in a test (22 Dec 2026). Lasts until "full", "off" or the end of the session.
 panel="${X2_OUTPUT:-eDP-1}"
-has_small() { wlr-randr | grep -q '^x2-vnc '; }
+has_small() { wlr-randr 2>/dev/null | grep -q '^x2-vnc '; }
 
 small() {
     export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"

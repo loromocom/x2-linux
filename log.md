@@ -2199,3 +2199,9 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - The password goes to `x2-vnc password -` (new: reads it from standard input), so it is in no command line; the window never reads the stored one, only whether the file is there. A change restarts the service, which ends an open connection.
 - Tested in a separate headless labwc with a scratch home and a stand-in for `systemctl` on `x2-vnc.service`, by simulated clicks and keys, twice: on without a password, two that differ (refused), two alike, off, on, a change. Not tested: against the real service.
 - Owed: the owner installs both programs (password).
+
+### "Share at 720p" in Tablet settings (22 Dec, 07:30Z)
+
+- Owner: a switch for the small picture too. Tab Setup, "Share at 720p": `x2-vnc small` / `full`; it does nothing while sharing is off, and says so.
+- `x2-vnc`: `off` now removes the virtual screen as well; a restart of the server while it is on (a new password) stays with it (`wayvnc -o x2-vnc`).
+- Tested in the separate headless labwc with the real `wayvnc` on a socket file, by command and by click: on, off, a new password while on, sharing off while on. Owed: the owner installs both programs (one install covers this and the entry above).

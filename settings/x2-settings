@@ -152,6 +152,16 @@ def set_vnc(on):
         vnc(word(on))
 
 
+def vnc_small():
+    return re.search(r"^x2-vnc ", out("wlr-randr"), re.M) is not None
+
+
+def vnc_small_note():
+    if not vnc_on():
+        return "Needs screen sharing on"
+    return "Faster and softer on the other computer, until logout; this screen stays sharp. Switch off before rotating"
+
+
 def vnc_note():
     if not vnc_on():
         return "See and control this tablet from another computer (TigerVNC). Stays on over restarts"
@@ -581,6 +591,8 @@ def rows():
              "Makes the account \"agent\" root, with everything open to it. Switching it on asks for your password",
              lambda: os.path.exists(SUDOLESS), set_sudoless),
             ("switch", "vnc", "Screen sharing (VNC)", vnc_note, vnc_on, set_vnc),
+            ("switch", "vnc-small", "Share at 720p", vnc_small_note, vnc_small,
+             lambda on: vnc("small" if on else "full") if vnc_on() else None),
             ("password", "vnc-password", "Screen sharing password",
              lambda: "Set" if vnc_password_set() else "Not set",
              "Screen sharing password",
