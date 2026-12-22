@@ -1,0 +1,36 @@
+#!/bin/sh
+# x2-vnc: share this desktop over VNC, to see and control the tablet from
+# another computer. Runs until Ctrl+C or until its window or SSH login closes;
+# nothing runs otherwise.
+#
+# From the other computer, one command starts it and carries the picture:
+#   ssh -t -L 5901:/run/user/10000/x2-vnc.sock user@<tablet> /usr/local/bin/x2-vnc
+# then a VNC viewer there connects to localhost:5901. Closing that ssh ends it.
+# (10000 is this user's number, see "id -u".) The launcher entry "Share screen
+# (VNC)" runs the same thing in a terminal window; then ssh needs only -N -L.
+#
+# wayvnc has no password here. It listens on no network port, only on a socket
+# file in the user's own runtime directory (mode 700), so it takes an SSH login
+# as this user to reach it. A socket also because sshd_config has
+# "AllowTcpForwarding no", which does not cover forwarding to a socket file.
+#
+# Installed as /usr/local/bin/x2-vnc by setup-lxqt.sh, step 8l.
+set -eu
+
+# An SSH login has neither of these; the desktop session's are always the same.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+sock="$XDG_RUNTIME_DIR/x2-vnc.sock"
+ctl="$XDG_RUNTIME_DIR/x2-vnc.ctl"
+
+command -v wayvnc >/dev/null || { echo "x2-vnc: wayvnc is not installed" >&2; exit 1; }
+[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] || { echo "x2-vnc: no desktop session is running" >&2; exit 1; }
+if wayvncctl -S "$ctl" version >/dev/null 2>&1; then
+    echo "x2-vnc: already sharing; connect to the one that runs, or close it first" >&2
+    exit 1
+fi
+rm -f "$sock" "$ctl"        # left behind by one that was killed
+
+echo "Sharing this screen. Close this window or press Ctrl+C to stop."
+# -R: a viewer's window size never changes the tablet's display mode.
+exec wayvnc -R -u -S "$ctl" "$sock"

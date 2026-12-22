@@ -49,6 +49,8 @@ status and limitations pages say the same for readers.
 | `pen-charger.md`, `pen-charger/` | What the pen charger costs, the routes tried to switch it off, and a raw command tool for the embedded controller. |
 | `firmware/` | Read the firmware's boot settings and GBB flags from Linux, back up the flash, and set `dev_boot_usb` without ChromeOS. |
 | `rescue-card/` | Refresh a bootable, encrypted rescue copy on the microSD card from a snapshot. |
+| `mdview/` | Show Markdown files formatted, in Firefox. |
+| `vnc/` | Share the tablet's screen over VNC on demand, through SSH only. |
 | `snapshot-tablet.sh` | Run on another machine: copies the tablet's files into `snapshots/` with a checksum. |
 | `docs/` | Design notes and plans for single features. |
 | `AGENTS.md`, `CLAUDE.md` | Briefing and ground rules for an AI coding agent; `CLAUDE.md` points at `AGENTS.md`. |

@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""x2-mdview FILE...: show Markdown files formatted, in Firefox.
+
+md2html (package md4c, about 330 KB) makes the page, with tables and task
+lists as on GitHub; Firefox is there already. The page is a copy in the user's
+runtime directory, which is memory and is emptied at logout: open the file
+again to see later changes. HTML inside the file is shown as text, scripts
+cannot run and nothing is fetched from the network, so a file from elsewhere
+is safe to open. Pictures next to the file are shown.
+
+Installed as /usr/local/bin/x2-mdview by setup-lxqt.sh, step 8l.
+"""
+import hashlib, html, os, pathlib, subprocess, sys
+
+PAGE = """<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width">
+<title>{title}</title><base href="{base}">
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ font: 16px/1.55 sans-serif; max-width: 50em; margin: 2em auto; padding: 0 1.2em; overflow-wrap: break-word; }}
+h1, h2 {{ border-bottom: 1px solid #8886; padding-bottom: .2em; }}
+code, pre {{ font-family: monospace; font-size: .92em; background: #8882; border-radius: 4px; }}
+code {{ padding: .1em .3em; }}
+pre {{ padding: .8em; overflow-x: auto; }}
+pre code {{ padding: 0; background: none; font-size: 1em; }}
+table {{ border-collapse: collapse; }}
+th, td {{ border: 1px solid #8886; padding: .35em .7em; vertical-align: top; }}
+blockquote {{ margin-left: 0; padding-left: 1em; border-left: 4px solid #8886; }}
+img {{ max-width: 100%; }}
+</style></head><body>
+{body}
+</body></html>
+"""
+
+if len(sys.argv) < 2:
+    sys.exit("usage: x2-mdview FILE...")
+out_dir = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "x2-mdview"
+out_dir.mkdir(mode=0o700, exist_ok=True)
+pages = []
+for name in sys.argv[1:]:
+    src = pathlib.Path(name).resolve()
+    try:
+        body = subprocess.run(["md2html", "--github", "--fno-html"], input=src.read_bytes(),
+                              stdout=subprocess.PIPE, check=True).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"x2-mdview: {src}: {e}")
+    page = out_dir / (hashlib.sha256(str(src).encode()).hexdigest()[:16] + ".html")
+    page.write_text(PAGE.format(title=html.escape(src.name), body=body,
+                                base=html.escape(src.parent.as_uri() + "/")), encoding="utf-8")
+    pages.append(page.as_uri())
+os.execvp("firefox", ["firefox", *pages])
