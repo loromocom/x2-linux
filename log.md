@@ -2179,3 +2179,13 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - Encryption is now required (`relax_encryption=false`; `x2-vnc serve` changes an older configuration by itself), as there is no Tailscale around it on a local network. The logins offered are RSA-AES only (types 129 and 5, checked on a local port), so macOS's own viewer is out; TigerVNC has them.
 - Firewall file: port 5900 from `wlan*`, `eth*` and `tailscale0`. This holds on foreign Wi-Fi too: there the password is what protects the desktop, or `x2-vnc off`.
 - Not tested: the service itself, a login or restart, the local network, the lock screen, display off. Owed: the owner runs `vnc/install-vnc.sh` and `x2-vnc on`.
+
+### Screen sharing: a smaller picture (22 Dec, 07:00Z)
+
+- The service, `x2-vnc on` and the local network work (owner); still slow there, so Tailscale was not the cause.
+- Measured on the tablet with a small RFB client on a local socket, Tight encoding: a full 2160x1440 picture takes 94 ms (quality 5) to 120 ms (quality 8) to compress and is 720 to 920 KB, so 8 to 10 full pictures a second at best before any network. Ping to the router: 2.6 to 63 ms, average 14, 2 of 40 lost, Wi-Fi power save on.
+- The panel has no smaller mode. New `x2-vnc small`: labwc makes a virtual screen of 1080x720 at scale 0.875 over the same part of the desktop and `wayvnc` sends that; `x2-vnc full` goes back. labwc adds and removes it only by an action, so two unused keys (XF86Launch8 and 9, sent by `wtype`) are bound in `rc.xml` (`setup-lxqt.sh` step 8; backup `rc.xml.x2-before-vnc-small`).
+- Tried in a separate headless labwc: 41 to 61 ms a picture against 138 to 152 at full size there. Several rounds of small and full without a fault, same windows on both screens.
+- Finding: in that session labwc 0.20.3 died (`wlr_output_management_v1.c: head_send_state: Assertion failed: found`) when the main screen was switched off and on again with `--custom-mode` while the virtual one was there. `small` does not switch the panel off. `x2-dock` does switch it off and on, with a normal mode; not seen to fail there.
+- Owner: `small` works on the real screen and is faster. Its messages reworded to say what was set and how to go back.
+- Not tested: rotation while it is on (`x2-rotate` reads the first `Transform:` line, which may be the virtual screen's).

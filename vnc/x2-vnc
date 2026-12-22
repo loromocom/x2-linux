@@ -7,6 +7,8 @@
 #   x2-vnc off         stop, and stay off
 #   x2-vnc             say whether it is on, and at which addresses
 #   x2-vnc toggle      on or off (launcher entry "Share screen (VNC)")
+#   x2-vnc small       send a quarter of the pixels (1080x720): faster, softer
+#   x2-vnc full        back to the panel's own 2160x1440
 #   x2-vnc password    set another password
 #   x2-vnc serve       run the server (the user service x2-vnc.service does)
 #
@@ -93,6 +95,43 @@ turn_on() {
 
 turn_off() { systemctl --user -q disable --now x2-vnc.service; }
 
+# The panel has no smaller mode. So labwc makes a virtual screen of 1080x720 over
+# the same part of the desktop (scale 0.875, where the panel has 1.75), and
+# wayvnc sends that one; the panel stays as it is. labwc adds and removes it only
+# by an action, bound to two keys no keyboard here has (rc.xml, setup-lxqt.sh).
+# Do not switch the panel off and on around this: labwc 0.20.3 crashed on that
+# in a test (22 Dec 2026). Lasts until "full" or the end of the session.
+panel="${X2_OUTPUT:-eDP-1}"
+has_small() { wlr-randr | grep -q '^x2-vnc '; }
+
+small() {
+    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+    wayvncctl -S "$ctl" version >/dev/null 2>&1 || die "sharing is off; first: x2-vnc on"
+    if ! has_small; then
+        # A fixed place for the panel, or labwc moves it beside the new screen.
+        wlr-randr --output "$panel" --pos 0,0
+        wtype -k XF86Launch8
+        sleep 1
+        has_small || die "labwc did not add the screen (is the key in rc.xml?)"
+    fi
+    wlr-randr --output x2-vnc --custom-mode 1080x720 --scale 0.875 --pos 0,0
+    wlr-randr --output "$panel" --pos 0,0
+    sleep 1
+    wayvncctl -S "$ctl" output-set x2-vnc >/dev/null || { full; die "wayvnc did not take the small screen"; }
+    echo "Resolution for the other computer set to 1080x720."
+    echo "To go back to full resolution, run: x2-vnc full"
+}
+
+full() {
+    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+    wayvncctl -S "$ctl" output-set "$panel" >/dev/null 2>&1 || true
+    sleep 1
+    if has_small; then wtype -k XF86Launch9; sleep 1; fi
+    if has_small; then die "the small screen is still there"; fi
+    echo "Resolution for the other computer set to full (2160x1440)."
+    echo "For a faster, softer picture, run: x2-vnc small"
+}
+
 case ${1:-status} in
     status) status ;;
     on) turn_on; status ;;
@@ -101,7 +140,9 @@ case ${1:-status} in
         if is_on; then turn_off; else turn_on; fi
         status
         if [ -t 0 ]; then printf 'Press Enter to close. '; read -r _ || true; fi ;;
+    small) small ;;
+    full) full ;;
     password) set_password; if is_on; then systemctl --user restart x2-vnc.service; fi ;;
     serve) serve ;;
-    *) echo "usage: x2-vnc [on|off|toggle|password]" >&2; exit 2 ;;
+    *) echo "usage: x2-vnc [on|off|toggle|small|full|password]" >&2; exit 2 ;;
 esac

@@ -990,6 +990,14 @@ cat > "$HOME/.config/labwc/rc.xml" <<'EOF'
     <keybind key="C-A-q">
       <action name="Execute" command="x2-lock" />
     </keybind>
+    <!-- Not keys of any keyboard here: x2-vnc small and full send them, to add
+         and remove its small virtual screen. -->
+    <keybind key="XF86Launch8">
+      <action name="VirtualOutputAdd" output_name="x2-vnc" />
+    </keybind>
+    <keybind key="XF86Launch9">
+      <action name="VirtualOutputRemove" output_name="x2-vnc" />
+    </keybind>
     <!-- Volume keys: x2-volume changes the volume and shows the x2-osd bar. -->
     <keybind key="XF86AudioRaiseVolume">
       <action name="Execute" command="x2-volume up" />
