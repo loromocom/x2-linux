@@ -9,7 +9,8 @@
 #   x2-vnc toggle      on or off (launcher entry "Share screen (VNC)")
 #   x2-vnc small       send a quarter of the pixels (1080x720): faster, softer
 #   x2-vnc full        back to the panel's own 2160x1440
-#   x2-vnc password    set another password
+#   x2-vnc password    set another password ("password -" reads it from standard
+#                      input: the settings window does that)
 #   x2-vnc serve       run the server (the user service x2-vnc.service does)
 #
 # On the other computer: TigerVNC, one of the addresses, port 5900.
@@ -20,6 +21,7 @@
 # leaves picture and keys readable on the network.
 # The firewall lets port 5900 in from Wi-Fi, cable and Tailscale
 # (/etc/nftables.d/60_x2_vnc.nft, from vnc/install-vnc.sh).
+# "Tablet settings", tab Setup, has the switch and the password too.
 # The password is this program's own, in ~/.config/x2-vnc/config (mode 600).
 #
 # Installed as /usr/local/bin/x2-vnc by vnc/install-vnc.sh.
@@ -39,9 +41,8 @@ die() {
     exit 1
 }
 
-set_password() {
+ask_password() {
     [ -t 0 ] || die "run it in a terminal to set the password"
-    mkdir -p "$dir"
     echo "Choose a password for screen sharing (8 to 63 characters, not your login password)."
     trap 'stty echo' EXIT
     trap 'exit 130' INT TERM HUP
@@ -51,6 +52,11 @@ set_password() {
     stty echo
     trap - EXIT INT TERM HUP
     [ "$p1" = "$p2" ] || die "the two do not match; nothing changed"
+}
+
+set_password() {
+    if [ "${1:-}" = - ]; then IFS= read -r p1 || die "no password given"; else ask_password; fi
+    mkdir -p "$dir"
     [ "${#p1}" -ge 8 ] && [ "${#p1}" -le 63 ] || die "8 to 63 characters, please; nothing changed"
     case $p1 in " "*|*" ") die "no space at the start or end, please; nothing changed" ;; esac
     [ -f "$key" ] || ssh-keygen -q -m pem -t rsa -b 3072 -N '' -C x2-vnc -f "$key" || die "could not make the key"
@@ -142,7 +148,7 @@ case ${1:-status} in
         if [ -t 0 ]; then printf 'Press Enter to close. '; read -r _ || true; fi ;;
     small) small ;;
     full) full ;;
-    password) set_password; if is_on; then systemctl --user restart x2-vnc.service; fi ;;
+    password) set_password "${2:-}"; if is_on; then systemctl --user restart x2-vnc.service; fi ;;
     serve) serve ;;
     *) echo "usage: x2-vnc [on|off|toggle|small|full|password]" >&2; exit 2 ;;
 esac

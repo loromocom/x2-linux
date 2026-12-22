@@ -40,7 +40,9 @@ SUDOLESS = "/etc/sudoers.d/99-x2-setup"
 MICRULE = "/etc/udev/rules.d/72-x2-mic-off.rules"
 NIGHT_CONF = os.path.join(CONFIG, "x2-nightlight.conf")
 NIGHT_STATUS = os.path.join(RUN, "x2-nightlight.status")
+VNC_CONF = os.path.join(CONFIG, "x2-vnc", "config")
 DEVNULL = subprocess.DEVNULL
+ASK = {}                    # dialogs of the open window, by row ID
 
 
 def read(path, default=""):
@@ -115,6 +117,58 @@ def set_sudoless(on):
         spawn("pkexec", "/usr/local/sbin/x2-sudoless", "on")
     else:
         root("sudoless", "off")
+
+
+def vnc(*words, typed=None):
+    """Run x2-vnc; "" if it worked, else what it said. A password goes in by
+    standard input, so that it is in no command line."""
+    try:
+        p = subprocess.run(["x2-vnc", *words], input=(typed or "") + "\n", stdout=DEVNULL,
+                           stderr=subprocess.PIPE, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    return "" if p.returncode == 0 else p.stderr.strip() or "x2-vnc failed"
+
+
+def vnc_on():
+    return call("systemctl", "--user", "is-active", "--quiet", "x2-vnc.service")
+
+
+def vnc_password_set():
+    """Whether there is one; the file itself is not read here."""
+    try:
+        return os.path.getsize(VNC_CONF) > 0
+    except OSError:
+        return False
+
+
+def set_vnc(on):
+    if on and not vnc_password_set():
+        if "vnc-password" in ASK:
+            ASK["vnc-password"](lambda: vnc("on"))
+        else:
+            print("Set a password first: x2-vnc on", file=sys.stderr)
+    else:
+        vnc(word(on))
+
+
+def vnc_note():
+    if not vnc_on():
+        return "See and control this tablet from another computer (TigerVNC). Stays on over restarts"
+    found = re.findall(r"^\d+: (\S+)\s+inet ([\d.]+)", out("ip", "-4", "-o", "addr", "show", "scope", "global"), re.M)
+    where = ", ".join("%s (%s)" % (ip, {"tailscale0": "Tailscale", "wlan0": "Wi-Fi"}.get(dev, dev)) for dev, ip in found)
+    return "User %s, port 5900, at %s" % (os.environ.get("USER") or out("id", "-un").strip(), where or "no network")
+
+
+def password_fault(first, second):
+    """What is wrong with a new screen sharing password; "" if nothing is."""
+    if len(first) < 8 or len(first.encode()) > 63:
+        return "8 to 63 characters"
+    if first != first.strip() or not first.isprintable():
+        return "No space at the start or end"
+    if first != second:
+        return "The two are not the same yet"
+    return ""
 
 
 def spawn(*cmd):
@@ -454,6 +508,9 @@ def night_note():
 #   ("info",   id, title, text function)
 #   ("sleeps", id, title, note)               the list of sleeps, folded away
 #   ("wifi", id, title, note)                 the Wi-Fi networks in range, folded away
+#   ("password", id, title, note, heading, body, check, save)
+#        a button that asks for a new password, twice. check(first, second)
+#        and save(password) give "" or what is wrong
 
 def rows():
     lower, upper = cap_range()
@@ -523,6 +580,12 @@ def rows():
             ("switch", "sudoless", "Passwordless sudo for the setup account",
              "Makes the account \"agent\" root, with everything open to it. Switching it on asks for your password",
              lambda: os.path.exists(SUDOLESS), set_sudoless),
+            ("switch", "vnc", "Screen sharing (VNC)", vnc_note, vnc_on, set_vnc),
+            ("password", "vnc-password", "Screen sharing password",
+             lambda: "Set" if vnc_password_set() else "Not set",
+             "Screen sharing password",
+             "For the other computer to type. Not your login password. A connection that is open now ends.",
+             password_fault, lambda typed: vnc("password", "-", typed=typed)),
         ]),
         ("Help", [
             ("info", "system", "System", system_text),
@@ -546,7 +609,7 @@ TABS = {
     "Power": "battery-symbolic",
     "Lock": "system-lock-screen-symbolic",
     "Devices": "network-wireless-symbolic",       # keyboard, pen, radios
-    "Setup": "utilities-terminal-symbolic",       # setup work over SSH
+    "Setup": "utilities-terminal-symbolic",       # getting in from another computer
     "Help": "dialog-information-symbolic",        # troubleshooting
 }
 
@@ -567,6 +630,8 @@ def describe(row):
         return "%s [%s]" % (title, row[4])
     if kind == "wifi":
         return "%s: %s" % (title, wifi_summary())
+    if kind == "password":
+        return "%s: %s" % (title, text(row[3]).lower())
     return title
 
 
@@ -668,6 +733,46 @@ def window():
         row.set_activatable_widget(button)
         note_updater(row, note)
         group.add(row)
+
+    def add_password(group, name, title, note, heading, body, check, save):
+        def ask(then=None):
+            box = Adw.AlertDialog(heading=heading, body=body)
+            first = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="New password")
+            second = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="Again", activates_default=True)
+            fault = Gtk.Label(xalign=0)
+            fault.add_css_class("dim-label")
+            fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            for part in (first, second, fault):
+                fields.append(part)
+            box.set_extra_child(fields)
+            box.add_response("cancel", "Cancel")
+            box.add_response("go", "Set password")
+            box.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+            box.set_default_response("go")
+            box.set_close_response("cancel")
+
+            def typed(*_):
+                wrong = check(first.get_text(), second.get_text())
+                fault.set_label(wrong or "Good")
+                box.set_response_enabled("go", not wrong)
+
+            def answered(_box, answer):
+                if answer == "go":
+                    wrong = save(first.get_text()) or (then() if then else "")
+                    if wrong:
+                        told = Adw.AlertDialog(heading="That did not work", body=wrong)
+                        told.add_response("ok", "Close")
+                        told.present(group.get_root())
+                soon()
+            first.connect("changed", typed)
+            second.connect("changed", typed)
+            first.connect("activate", lambda *_: second.grab_focus())
+            box.connect("response", answered)
+            typed()
+            box.present(group.get_root())
+            first.grab_focus()
+        ASK[name] = ask
+        add_button(group, title, note, "Change", ask)
 
     def add_info(group, title, value):
         row = Adw.ActionRow(title=esc(title))
@@ -944,6 +1049,9 @@ def window():
             group = Adw.PreferencesGroup()
             for row in items:
                 kind, args = row[0], row[2:]
+                if kind == "password":
+                    add_password(group, row[1], *args)
+                    continue
                 {"switch": add_switch, "slider": add_slider, "button": add_button,
                  "info": add_info, "sleeps": add_sleeps, "wifi": add_wifi}[kind](group, *args)
             page.add(group)

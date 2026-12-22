@@ -2192,3 +2192,10 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - Owner: the finished `x2-vnc` installed; a .md file opens formatted in Firefox. The other tests come with use.
 - Owner: the lock screen shows over VNC and takes the password there; `nano` works. While the tablet sleeps it cannot be reached, which is accepted. Left: a restart, a .txt file.
 - Owner: after a restart the VNC login works; a .txt file opens in Mousepad. All tests passed; closed.
+
+### Screen sharing in Tablet settings (22 Dec, 07:20Z to 07:30Z)
+
+- Owner: a switch and the password in the window. `x2-settings`, tab Setup: "Screen sharing (VNC)" (runs `x2-vnc on` / `off`; while on, the row shows the user, port and addresses) and "Screen sharing password" (asked for twice, "Change"). Switching on with no password set asks for one first.
+- The password goes to `x2-vnc password -` (new: reads it from standard input), so it is in no command line; the window never reads the stored one, only whether the file is there. A change restarts the service, which ends an open connection.
+- Tested in a separate headless labwc with a scratch home and a stand-in for `systemctl` on `x2-vnc.service`, by simulated clicks and keys, twice: on without a password, two that differ (refused), two alike, off, on, a change. Not tested: against the real service.
+- Owed: the owner installs both programs (password).
