@@ -2,16 +2,17 @@
 
 Dec 15, 2026
 
-## Where this stands (20 Dec 2026)
+## Where this stands (22 Dec 2026)
 
 Phases 0 to 6 are finished: Nura v26.12 runs from the internal storage, encrypted, with LXQt on labwc; their boxes were ticked together on 16 Dec, and the detail of each step is in `log.md`. Phase 7 and most of the backlog are done too (status table in Phase 7). What is left:
 
 | Open | Waiting for |
 | --- | --- |
+| Charge cap not working since 20 Dec; firmware on the older slot B; fingerprint wakes with the lid closed; brightness in the log; access for daily use | The agent: see "Next work" below. The firmware part (W0) needs your yes first |
 | A second display: works over a USB-C to HDMI adapter on both ports (16 Dec), with desk mode when the cover is closed | Nothing planned. Dock tested 16 Dec: picture, USB hub and wired network work; on one of the two ports the picture depends on which way up the plug is (contact), so the dock goes on the good port and the charger on the other. With two screens the rotation helper may misread the orientation (left until it shows). To test with a second screen attached: a long-press right-click, to see on which screen the menu opens; since 17 Dec the pointer is placed as a fraction of the whole desktop, so it is expected to land wrong |
-| Sleep draw with the cover unpowered (built 17 Dec, four handling tests passed) | First figure, 18 Dec: 13.8 mA over 61 min with the cover attached (`cover=off`), against 12.7 mA detached and 16 to 22 mA powered: about 10 days of standby in place of 6.4 to 8.6. One sleep each for the first two; an overnight sleep with the cover attached would firm it up (the long sleeps of 18 Dec were with the cover detached) |
+| Sleep draw with the cover unpowered (built 17 Dec, four handling tests passed) | First figure, 18 Dec: 13.8 mA over 61 min with the cover attached (`cover=off`), against 12.7 mA detached and 16 to 22 mA powered: about 10 days of standby in place of 6.4 to 8.6. One sleep each for the first two; an overnight sleep with the cover attached would firm it up (the long sleeps of 18 Dec were with the cover detached). Answered 22 Dec: five sleeps of 6 to 14.7 h with the cover attached and unpowered, 12.0 to 12.9 mA, about 10.5 days from full. Done |
 | One sleep at 21.6 mA and one at 18.4 mA with the cover attached (17 Dec), against the usual 16 | More sleeps; every sleep now has a `sleep-state` line (cover, lid, Bluetooth, time since the last wake) to set beside its drain |
-| Wakes with the cover closed that nobody asked for (twice on 16 Dec) | A recurrence; the sleep log now names what woke the tablet |
+| Wakes with the cover closed that nobody asked for (twice on 16 Dec) | It came back on 19 and 21 Dec: the fingerprint reader (three times) and the keyboard controller (21 Dec, twice, cause not known). The reader is W2 in "Next work" |
 | Pen charger: a docked pen costs about 70 mA asleep (85 mA against 13.8), and the charger cannot be switched off by ordinary means | Your decision (parked 18 Dec). The one route left, the chip's update mode, could leave the pen unable to charge until its firmware is rewritten. Findings and options in `pen-charger.md`. Measured 18 Dec: a docked pen that is full costs nothing measurable; each docking costs about 23 mAh (0.7%, some 20 min of charging), so the pen can stay docked. Docking or removing it wakes the tablet unless the lid is closed (tried). On hold by your word (18 Dec): a rule that sends the tablet straight back to sleep after a wake caused only by the pen |
 | What Bluetooth off while asleep saves (built 18 Dec, your tests passed) | A clean sleep still owed: an hour or more on battery, pen off the dock throughout. The only two long `bt=off-for-sleep` sleeps so far (18 Dec, cover detached) each held a pen docking; taking the two together gives about 13.0 mA without the pen, against 12.7 mA for the one detached sleep with Bluetooth on: no saving visible, and none above about 1 mA can be hidden in it |
 | Switches in Tablet settings (built 18 Dec): remote access (SSH), passwordless sudo for the setup account `agent`, microphone. All three are on now | Your tests: each switch once (SSH off and on; sudo off, then on with the password); the microphone off, a recording tried, a restart, still off, then on. For daily use: SSH and sudo off. The SSH service takes logins by key only since 19 Dec (`/etc/ssh/sshd_config.d/40-x2-keys-only.conf`); before, it took the password of `user` too |
@@ -34,6 +35,71 @@ Phases 0 to 6 are finished: Nura v26.12 runs from the internal storage, encrypte
 - A refreshed rescue stick: the SD card in the tablet is the rescue system now (see the table above).
 - Pen: no refinements needed; no control over its charging exists. It can stay docked (see the pen charger row above).
 - Not possible on this hardware: telling the folded-back cover apart. (Night light was here until 20 Dec: there is no gamma table, but the display has a colour matrix, and a hardware test of it passed; being designed, see `docs/superpowers/specs/2026-12-19-night-light-design.md`.)
+
+## Next work: brief for the agent (22 Dec 2026)
+
+Findings and figures behind this are in `log.md`, 22 Dec, "Battery figures, the charge cap and the firmware slot". W1 to W4 are approved by the owner (22 Dec). **W0 is not: it needs its own yes, at the stop marked in it.** W1 to W4 do not depend on W0 and can be done first.
+
+For all of them: the rules in `AGENTS.md` hold (say what and why first, back up each file to `/home/agent/x2-setup/backup/<date>-<name>` before editing it, stop after a step has failed twice). Change the setup scripts in the repository and the tablet together, so a replay gives the same result. One item at a time, each with its log entry. Start with `sudo -n true`; if it fails, ask the owner to switch passwordless sudo on.
+
+### W0. Firmware: back from slot B to slot A (owner's yes needed)
+
+Known:
+
+| | Slot A | Slot B |
+| --- | --- | --- |
+| Firmware | `Google_Coachz.13577.1184.0` | `Google_Coachz.13577.702.0` |
+| State | the boot before record 226 was in A and is marked failed | in use (`firmware_index` 1 in `vboot-shared-data`) |
+
+The embedded controller (EC) runs `coachz_v2.0.6581` (2022) now; on 15 Dec it was `6642` (2024). The firmware writes the EC image that belongs to the slot it starts, so 6642 is expected to come with A (inferred, not checked). Nothing has to be flashed by us. **Why A failed is not known**; it was around the CCD open of 20 Dec.
+
+1. Read only. Print all records of `RW_NVRAM` from slot 153 on with byte 7 decoded (bits 0-1 result: 0 unknown, 1 trying, 2 success, 3 failure; bit 2 slot tried; bit 3 slot to try next; bits 4-5 and 6 the same two for the boot before; slot 0 = A, 1 = B). Field names: vboot `firmware/2lib/include/2nvstorage_fields.h`. Find the record where A failed and what came just before it.
+2. Read only. Compare `RW_SECTION_A` (offset `0x412000`, size `0x140000`) in the flash with the same range in the backup of 20 Dec, which was taken before the CCD open (`/home/agent/x2-setup/backup/20261220-firmware`). Read in 4 KB pieces. If they differ, slot A is damaged: stop and report.
+3. Take a new backup with `x2-vbnv-write.py backup`.
+4. Add two modes to `firmware/x2-vbnv-write.py`, with the same checks and read-back as `set-usb`, tested first against a copy of the area in a file:
+   - `try-a`: a trial. Byte 1: low four bits = 5 (try count), high bits kept. Byte 7: bit 3 cleared (next = A).
+   - `stay-a`: byte 1 low four bits = 0; byte 7 bit 3 cleared and bits 0-1 set to 0. The result must not stay at "trying": with no tries left the firmware would then go back to B. Do not write "success": that could let the firmware raise the version stored in the security chip and shut slot B out.
+5. **Stop. Show the owner steps 1 to 4 and the exact 16 bytes, and ask for a yes.** It is a firmware setting, so the rule in `AGENTS.md` applies.
+6. Battery above 50% and charger in, SD card in the slot, no hibernated session. `try-a`, then the owner restarts. The EC update may add a restart of its own; let it finish.
+7. Check: `/sys/firmware/devicetree/base/firmware/chromeos/firmware-version` says 1184, `/sys/class/chromeos/cros_ec/version` says 6642 and `Firmware copy: RW`, `ectool cmdversions 0x96` gives `0x6`, `x2-charge-cap status` shows the sustainer on. Then sleep, lid, touch, sound, Wi-Fi (owner).
+8. All good: `stay-a` before the five tries are used up, two restarts, step 7 again.
+
+If A fails its check, the firmware goes to B by itself. If it hangs, forced power-offs use up the tries and it goes back to B. Failure of both slots ends at the recovery screen; that is why the backup and the card come first. If A fails twice, stay on B: W1 covers the cap.
+
+### W1. Charge cap that fails safely
+
+Fault: `x2-charge-cap` has failed at every start since 20 Dec, 18:25Z. `apply` never reads back "sustainer = on (75% ~ 80%)", so `watch` exits, systemd starts it again, and there is no cap at all. Tablet settings still shows the limit as on, because `capped()` only looks for `/run/x2-charge-cap.off`.
+
+1. Confirm the cause: `ectool cmdversions 0x96` (`0x6` on 15 Dec, with the sustainer; `0x2` = no sustainer) and the full output of `ectool chargecontrol normal 75 80`, `chargecontrol idle` and `chargecontrol normal`.
+2. `watch` (`setup-hardware.sh` step 5): if the EC takes no limit, do not exit; hold the cap from the watcher. On the charger: at `UPPER` or above send `idle`, below `LOWER` send `normal`, in between keep the current mode; off the charger, `normal`. Try the EC's own limit again once at each start of the service. If `idle` is refused as well, report "failed" and keep polling, no restart loop.
+3. Asleep the watcher does not run. Without the EC's limit, the sleep hook sends `idle` before a sleep on the charger when the battery is at `LOWER` or above. Below that it charges on, past 80%, until the next wake: say so in the settings window.
+4. Write the state to `/run/x2-charge-cap.state`: `ec`, `watcher` or `failed`. `x2-charge-cap status` prints it, and the "Charge limit" row in `settings/x2-settings` shows it in its note ("Not working: the battery charges to 100%" for `failed` or no service). `x2-charge-cap off` and `on` keep working.
+
+Done when: `systemctl show x2-charge-cap -p NRestarts` stays at 0 over a restart; on the charger the battery stops at 80% (`Not charging`, 0 mA) and starts again below 75%; the row tells the truth in each state (try `failed` with a stand-in for `ectool`).
+
+### W2. No fingerprint wake with the lid closed
+
+Fault: on 21 Dec at 08:33Z and 08:42Z the reader woke the tablet with the lid closed (`spi10.0`, `fp_wake=nomatch`), as on 19 Dec.
+
+In the sleep hook (`setup-hardware.sh` step 3, the `fpmode match` line): if `/run/x2-switchd/state` has `lid=closed`, do not arm; send `fpmode reset` instead, because the lock screen's own wait can leave the reader in match mode (0x40). Log `fp_wake=lid`. The wait after the resume stays as it is, so opening the lid and touching still unlocks. Two things to know: a touch no longer wakes a closed tablet (the lid does), and a tablet that goes to sleep open and is closed afterwards stays armed.
+
+Done when (owner's hands, SSH closed): asleep with the lid closed, touching the reader does nothing, and opening the lid then one touch unlocks; asleep with the lid open, one touch wakes and unlocks as before.
+
+### W3. Brightness in the awake log
+
+In `x2-awake-log` (`setup-hardware.sh` step 3): the `awake` line gets `backlight=<at the wake>><at the sleep>` (raw, out of 1600), from `/sys/class/backlight/*/brightness`, plus `vnc=on|off` (is `wayvnc` running) and `nightlight=on|off` if it can be read without starting anything. Two readings only, no polling: a change in between is not seen. Add the fields at the end of the line and check that the list of sleeps in `settings/x2-settings` still reads it. The snapshot in `/run` from before the change has no such value: leave the field out then.
+
+Done when: two awake periods at different brightness show the right values. It also serves the open question of the night light's battery cost.
+
+### W4. Access for daily use
+
+1. Screen sharing only over Tailscale and on networks the owner has marked. Now `vnc/60_x2_vnc.nft` accepts port 5900 from every `wlan*` and `eth*`.
+   - Replace those two rules by one that accepts from an nftables set of interface names, empty at the start; the `tailscale0` rule stays.
+   - A NetworkManager dispatcher script adds the interface to the set when a marked connection comes up and takes it out when it goes down or changes. Marked connections are listed by UUID in `/etc/x2-vnc-networks`, on the tablet only: never in the repository or the log.
+   - "Share on this network" in Tablet settings, tab Setup, marks or unmarks the current one (through `x2-setting`). The notes in `x2-vnc` and its address list are brought in line.
+   - Do not reload the nftables service (it flushes Tailscale's rules). The old rules stay loaded after the new file is loaded: delete them by handle, or restart.
+   - Done when: port 5900 answers on a marked network and over Tailscale, not on an unmarked one, and all three hold after a restart and after a sleep with a change of network.
+2. Last of all, when the work above is finished: **the owner** switches off "Passwordless sudo for the setup account", and "Remote access" if it is not needed. The agent never touches these switches.
 
 ## Goal and assumptions
 

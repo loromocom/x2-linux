@@ -2205,3 +2205,27 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - Owner: a switch for the small picture too. Tab Setup, "Share at 720p": `x2-vnc small` / `full`; it does nothing while sharing is off, and says so.
 - `x2-vnc`: `off` now removes the virtual screen as well; a restart of the server while it is on (a new password) stays with it (`wayvnc -o x2-vnc`).
 - Tested in the separate headless labwc with the real `wayvnc` on a socket file, by command and by click: on, off, a new password while on, sharing off while on. Owed: the owner installs both programs (one install covers this and the entry above).
+
+### Battery figures, the charge cap and the firmware slot (22 Dec, 11:07Z to 11:25Z)
+
+Read only; nothing changed on the tablet. Work that follows from it: `PLAN.md`, "Next work".
+
+- `/var/log/x2-sleep.log`, 20 Dec 18:40Z to 22 Dec 11:03Z, on battery throughout, 92% to 20%:
+
+| | Time | Used | Average |
+| --- | --- | --- | --- |
+| Awake | 6.5 h | 1954 mAh | 302 mA |
+| Asleep | 33.6 h | 456 mAh | 13.6 mA |
+| Hibernation, with writing and start | 17 min | 7 mAh | |
+
+- From full (3288 mAh now, 4180 by design) that is about 11 h awake or 10 days asleep.
+- Long sleeps with the cover attached and unpowered: 370 min at 12.0 mA, 369 at 12.3, 391 at 12.4 (19 Dec), 884 at 12.9, 382 at 12.9. This answers the open question in `PLAN.md`.
+- One sleep out of line: 144 min at 20.8 mA (21 Dec, 05:48Z), about 19 mAh more than usual. One docking of the pen costs about 23 mAh; the log has `pen=Unknown`, so not confirmed.
+- Hibernating by itself worked: 22 Dec 05:48Z, 24 h asleep, 50%; resumed at 06:06Z.
+- Wakes with the lid closed on 21 Dec: 08:12Z and 23:26Z keyboard controller, 08:33Z and 08:42Z fingerprint reader (`nomatch`).
+- `tailscaled` took about 10% of one core while the Wi-Fi had no way out to the internet (retries, about 160 log lines a minute) and 1% after. No effect on the draw that the log can show.
+- **Charge cap broken.** `x2-charge-cap.service` has failed and restarted in a loop at every start since 20 Dec 18:25Z (87 restarts in the current one); the last good start was 18:09Z. Tablet settings shows the limit as on all the same.
+- **The firmware changed slot.** The EC reports `coachz_v2.0.6581` (2022), on 15 Dec `6642` (2024). `vboot-shared-data`: `firmware_index` 1, slot B. Version strings in the flash (owner ran both reads): A `13577.1184.0`, B `13577.702.0`, read-only part `13577.194.0`.
+- Boot settings, byte 7 of the last records, read with vboot's `2nvstorage_fields.h` and `2info.h`: record 226 `0x3c` = running B, the boot before was A and failed; 227 and 228 `0x4c` = B after B. So the firmware left A after a failed start, around the CCD open. Why it failed is not recorded in these three.
+- Probable, not confirmed: EC 6581 has no battery sustainer, hence the failed cap. Check: `ectool cmdversions 0x96`.
+- Decisions (owner): the cap that fails safely, no fingerprint wake with the lid closed, brightness in the log, and tighter access are to be done by the agent. The return to slot A waits for a yes of its own.
