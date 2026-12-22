@@ -2189,3 +2189,4 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - Finding: in that session labwc 0.20.3 died (`wlr_output_management_v1.c: head_send_state: Assertion failed: found`) when the main screen was switched off and on again with `--custom-mode` while the virtual one was there. `small` does not switch the panel off. `x2-dock` does switch it off and on, with a normal mode; not seen to fail there.
 - Owner: `small` works on the real screen and is faster. Its messages reworded to say what was set and how to go back.
 - Not tested: rotation while it is on (`x2-rotate` reads the first `Transform:` line, which may be the virtual screen's).
+- Owner: the finished `x2-vnc` installed; a .md file opens formatted in Firefox. The other tests come with use.
