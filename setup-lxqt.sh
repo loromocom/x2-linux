@@ -27,8 +27,7 @@ sudo apk add firefox ublock-origin
 sudo apk add mpv
 # Remote desktop client (VNC and RDP), e.g. for macOS Screen Sharing.
 sudo apk add remmina
-# The other direction: VNC server for this desktop, run only on demand (step 8l).
-sudo apk add wayvnc
+# (The other direction, a VNC server for this desktop: step 8l.)
 # Text: nano for the terminal, Mousepad for .txt files in the file manager
 # (3 MB). md4c turns Markdown into a page for x2-mdview (step 8l; 330 KB, where
 # ghostwriter and Okular bring 300 to 480 MB with them).
@@ -1609,24 +1608,14 @@ if [ "${X2_LOOK:-1}" != 0 ]; then
     sh "$here/look/install-look.sh"
 fi
 
-echo "== 8l. share the screen over VNC on demand (skip with X2_VNC=0); viewers for text and Markdown"
-# x2-vnc runs wayvnc on a socket file only this user can reach, for use through
-# SSH; see the comments in vnc/x2-vnc. Nothing runs until it is started.
-# Off switch:  sudo rm /usr/local/bin/x2-vnc; sudo apk del wayvnc
-#              rm ~/.local/share/applications/x2-vnc.desktop
-mkdir -p "$HOME/.local/share/applications"
+echo "== 8l. share the screen over VNC (skip with X2_VNC=0); viewers for text and Markdown"
+# x2-vnc shares the screen on the local network and the tailnet, encrypted and
+# with a password the owner sets. Off until "x2-vnc on"; from then on it starts
+# at every login. The off switch is in vnc/install-vnc.sh.
 if [ "${X2_VNC:-1}" != 0 ]; then
-    sudo install -m755 "$here/vnc/x2-vnc" /usr/local/bin/x2-vnc
-    cat > "$HOME/.local/share/applications/x2-vnc.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Share screen (VNC)
-Comment=See and control this tablet from another computer, through SSH
-Exec=qterminal -e /usr/local/bin/x2-vnc
-Icon=krfb
-Categories=Network;RemoteAccess;
-EOF
+    sh "$here/vnc/install-vnc.sh"
 fi
+mkdir -p "$HOME/.local/share/applications"
 # .txt opens in Mousepad; .md opens formatted, in Firefox (mdview/x2-mdview).
 # To edit a .md file: "Open with", Mousepad.
 sudo install -m755 "$here/mdview/x2-mdview" /usr/local/bin/x2-mdview

@@ -1,0 +1,8 @@
+# vnc/install-vnc.sh: screen sharing (x2-vnc), from Wi-Fi, cable and Tailscale.
+table inet filter {
+	chain input {
+		iifname "wlan*" tcp dport 5900 accept comment "x2: VNC over Wi-Fi"
+		iifname "eth*" tcp dport 5900 accept comment "x2: VNC over cable"
+		iifname "tailscale0" tcp dport 5900 accept comment "x2: VNC over Tailscale"
+	}
+}

@@ -2153,4 +2153,29 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - Tested on the tablet with the packages unpacked in a scratch folder, not installed: `x2-vnc` started without the session's variables, as over SSH; a small RFB client on the socket got a 1234x822 picture (the scaled size, not 2160x1440); a second start is refused; a hangup ends it. Not tested: through SSH from another computer, keyboard and pointer input, the lock screen, display off.
 - Text: `nano` 9.4 and `mousepad` 0.7.0 (3 MB), the default for `text/plain`. Markdown (tied to Firefox before) opens formatted through the new `mdview/x2-mdview`: `md2html` (package `md4c`, 330 KB) makes a page in the runtime directory and Firefox shows it; HTML in the file is shown as text, no scripts, nothing fetched from the network. Not chosen for their size: `ghostwriter` (+305 MB), `okular` (+479 MB). Tested with the package unpacked in a scratch folder: `README.md` drawn by a headless Firefox with its table; a `<script>` in a test file comes out as text.
 - Done on the tablet: the two launcher entries. Owed: the owner runs the install (needs the password), then the tests above.
-- Open: the owner would rather type an address and port in the viewer than start an SSH command first; looking at options.
+- Open: the owner would rather type an address and port in the viewer than start an SSH command first (done the same day, next entry).
+
+### Screen sharing: straight to the Tailscale address (22 Dec, 06:32Z to 06:40Z)
+
+- Owner: an address and port in the viewer, over Tailscale, in place of the SSH command. `x2-vnc` reworked; the socket file and SSH forwarding are gone.
+- Now: `wayvnc` listens on the tablet's Tailscale address only, port 5900, while `x2-vnc` runs. Login: the account's name and a password of its own, which the owner sets at the first start (`x2-vnc password` changes it; `~/.config/x2-vnc/config`, mode 600, not to be read). `relax_encryption=true` offers the login macOS's own viewer uses; the picture is then encrypted by Tailscale only, hence no other address.
+- Firewall: input is closed by default, so `/etc/nftables.d/60_x2_vnc.nft` accepts port 5900 from `tailscale0` alone. Loaded with `nft -f` of that one file: a reload of the nftables service flushes the whole ruleset.
+- `vnc/install-vnc.sh` installs all of it; `setup-lxqt.sh` step 8l calls it.
+- Tested with unpacked packages, a throwaway password and 127.0.0.1 in place of the Tailscale address: Apple's login (security type 30) with the right password gives a 1234x822 picture, a wrong password is refused, Ctrl+C closes the port, a second start does not ask again. Not tested: the firewall rule, a real viewer, keyboard and pointer, the lock screen, display off.
+- Owed: the owner runs the install (the desktop's account needs the password for sudo), then the connection.
+
+### Screen sharing: first try from another computer (22 Dec, 06:44Z)
+
+- Installed by the owner (`wayvnc`, `nano`, `mousepad`, `md4c`, firewall rule, `x2-vnc`). TigerVNC got through firewall and login, then "Too big cursor". macOS's Screen Sharing asked for a password only, no user name, and failed.
+- Measured with a small RFB client on a local socket: `wayvnc` sends the pointer as a 512x512 image. With `-r` (pointer drawn into the picture) none is sent. `x2-vnc` now uses `-r`.
+- Also found: the first viewer after a start is told 1234x822, then the size changes to 2160x1440; one that does not support the change is dropped ("Display has been resized but client does not support resizing"). Later connections start at 2160x1440. (So the picture is full size, not 1234x822 as noted above.)
+- macOS: cause not known. A password-only prompt suggests the old VNC login, which is not offered; it would need `allow_broken_crypto` (weak encryption, 8 characters at most). Not switched on.
+- Owed: the owner installs the changed `x2-vnc` and tries TigerVNC again.
+
+### Screen sharing at login and on the local network (22 Dec, 06:54Z)
+
+- With `-r` TigerVNC works over Tailscale (owner), but slowly. Looked at: the two machines reach each other directly, not through a relay, 7 to 11 ms a round trip; Wi-Fi 5 GHz, -57 dBm, 780 Mbit/s received. So the tailnet is probably not the main cost; compressing 2160x1440 on the processor is the likelier one (not measured).
+- Owner: start at login, reachable on any local network, to compare speed. `x2-vnc on` / `off` / `toggle` / `password`; it runs as the user service `x2-vnc.service`, wanted by `graphical-session.target`, listening on all IPv4 addresses, port 5900.
+- Encryption is now required (`relax_encryption=false`; `x2-vnc serve` changes an older configuration by itself), as there is no Tailscale around it on a local network. The logins offered are RSA-AES only (types 129 and 5, checked on a local port), so macOS's own viewer is out; TigerVNC has them.
+- Firewall file: port 5900 from `wlan*`, `eth*` and `tailscale0`. This holds on foreign Wi-Fi too: there the password is what protects the desktop, or `x2-vnc off`.
+- Not tested: the service itself, a login or restart, the local network, the lock screen, display off. Owed: the owner runs `vnc/install-vnc.sh` and `x2-vnc on`.

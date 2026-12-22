@@ -1,36 +1,107 @@
 #!/bin/sh
 # x2-vnc: share this desktop over VNC, to see and control the tablet from
-# another computer. Runs until Ctrl+C or until its window or SSH login closes;
-# nothing runs otherwise.
+# another computer on the same network or on the tailnet.
 #
-# From the other computer, one command starts it and carries the picture:
-#   ssh -t -L 5901:/run/user/10000/x2-vnc.sock user@<tablet> /usr/local/bin/x2-vnc
-# then a VNC viewer there connects to localhost:5901. Closing that ssh ends it.
-# (10000 is this user's number, see "id -u".) The launcher entry "Share screen
-# (VNC)" runs the same thing in a terminal window; then ssh needs only -N -L.
+#   x2-vnc on          share now and at every login; the first time it asks for
+#                      a password to set
+#   x2-vnc off         stop, and stay off
+#   x2-vnc             say whether it is on, and at which addresses
+#   x2-vnc toggle      on or off (launcher entry "Share screen (VNC)")
+#   x2-vnc password    set another password
+#   x2-vnc serve       run the server (the user service x2-vnc.service does)
 #
-# wayvnc has no password here. It listens on no network port, only on a socket
-# file in the user's own runtime directory (mode 700), so it takes an SSH login
-# as this user to reach it. A socket also because sshd_config has
-# "AllowTcpForwarding no", which does not cover forwarding to a socket file.
+# On the other computer: TigerVNC, one of the addresses, port 5900.
 #
-# Installed as /usr/local/bin/x2-vnc by setup-lxqt.sh, step 8l.
+# It listens on every network the tablet is on, a foreign Wi-Fi included, so
+# login and encryption are both required (RSA-AES; TigerVNC has it). macOS's
+# own viewer does not work with that: it would need "relax_encryption", which
+# leaves picture and keys readable on the network.
+# The firewall lets port 5900 in from Wi-Fi, cable and Tailscale
+# (/etc/nftables.d/60_x2_vnc.nft, from vnc/install-vnc.sh).
+# The password is this program's own, in ~/.config/x2-vnc/config (mode 600).
+#
+# Installed as /usr/local/bin/x2-vnc by vnc/install-vnc.sh.
 set -eu
+umask 077
 
-# An SSH login has neither of these; the desktop session's are always the same.
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-sock="$XDG_RUNTIME_DIR/x2-vnc.sock"
-ctl="$XDG_RUNTIME_DIR/x2-vnc.ctl"
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/x2-vnc"
+conf="$dir/config"
+key="$dir/rsa_key.pem"
+ctl="${XDG_RUNTIME_DIR:=/run/user/$(id -u)}/x2-vnc.ctl"
+export XDG_RUNTIME_DIR
 
-command -v wayvnc >/dev/null || { echo "x2-vnc: wayvnc is not installed" >&2; exit 1; }
-[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] || { echo "x2-vnc: no desktop session is running" >&2; exit 1; }
-if wayvncctl -S "$ctl" version >/dev/null 2>&1; then
-    echo "x2-vnc: already sharing; connect to the one that runs, or close it first" >&2
+die() {
+    echo "x2-vnc: $*" >&2
+    # Started from the launcher the window would close before it can be read.
+    if [ -t 0 ]; then printf 'Press Enter to close. '; read -r _ || true; fi
     exit 1
-fi
-rm -f "$sock" "$ctl"        # left behind by one that was killed
+}
 
-echo "Sharing this screen. Close this window or press Ctrl+C to stop."
-# -R: a viewer's window size never changes the tablet's display mode.
-exec wayvnc -R -u -S "$ctl" "$sock"
+set_password() {
+    [ -t 0 ] || die "run it in a terminal to set the password"
+    mkdir -p "$dir"
+    echo "Choose a password for screen sharing (8 to 63 characters, not your login password)."
+    trap 'stty echo' EXIT
+    trap 'exit 130' INT TERM HUP
+    stty -echo
+    printf 'Password: '; IFS= read -r p1; echo
+    printf 'Again: '; IFS= read -r p2; echo
+    stty echo
+    trap - EXIT INT TERM HUP
+    [ "$p1" = "$p2" ] || die "the two do not match; nothing changed"
+    [ "${#p1}" -ge 8 ] && [ "${#p1}" -le 63 ] || die "8 to 63 characters, please; nothing changed"
+    case $p1 in " "*|*" ") die "no space at the start or end, please; nothing changed" ;; esac
+    [ -f "$key" ] || ssh-keygen -q -m pem -t rsa -b 3072 -N '' -C x2-vnc -f "$key" || die "could not make the key"
+    printf '%s\n' "enable_auth=true" "relax_encryption=false" "username=$(id -un)" \
+        "password=$p1" "rsa_private_key_file=$key" > "$conf.new"
+    mv "$conf.new" "$conf"
+    echo "Password set."
+}
+
+serve() {
+    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+    [ -s "$conf" ] || { echo "x2-vnc: no password set; run: x2-vnc on" >&2; exit 1; }
+    # Configurations written before 22 Dec 2026, 07:00Z, allowed logins without encryption.
+    sed -i 's/^relax_encryption=true$/relax_encryption=false/' "$conf"
+    # -R: a viewer's window size never changes the tablet's display mode.
+    # -r: draw the pointer into the picture. Sent separately it is a 512x512
+    #     image here, and TigerVNC gives up on it ("Too big cursor").
+    exec wayvnc -R -r -C "$conf" -S "$ctl" 0.0.0.0:5900
+}
+
+is_on() { systemctl --user -q is-active x2-vnc.service; }
+
+status() {
+    if ! is_on; then echo "Screen sharing is off."; return; fi
+    echo "Screen sharing is on, now and at every login. User: $(id -un), port 5900, at:"
+    ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print "  " $4 "   (" $2 ")" }'
+}
+
+turn_on() {
+    command -v wayvnc >/dev/null || die "wayvnc is not installed"
+    [ -s "$conf" ] || set_password
+    # One started by hand (as before 22 Dec 2026, 07:00Z) holds the port.
+    if ! is_on && wayvncctl -S "$ctl" version >/dev/null 2>&1; then
+        wayvncctl -S "$ctl" wayvnc-exit >/dev/null 2>&1 || true
+        sleep 1
+    fi
+    systemctl --user -q enable x2-vnc.service || die "the service is not installed"
+    systemctl --user restart x2-vnc.service || die "could not start"
+    sleep 1
+    is_on || die "it did not stay up; see: systemctl --user status x2-vnc"
+}
+
+turn_off() { systemctl --user -q disable --now x2-vnc.service; }
+
+case ${1:-status} in
+    status) status ;;
+    on) turn_on; status ;;
+    off) turn_off; status ;;
+    toggle)
+        if is_on; then turn_off; else turn_on; fi
+        status
+        if [ -t 0 ]; then printf 'Press Enter to close. '; read -r _ || true; fi ;;
+    password) set_password; if is_on; then systemctl --user restart x2-vnc.service; fi ;;
+    serve) serve ;;
+    *) echo "usage: x2-vnc [on|off|toggle|password]" >&2; exit 2 ;;
+esac
