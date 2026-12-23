@@ -41,13 +41,14 @@ status and limitations pages say the same for readers.
 | `PLAN.md` | The plan, phase by phase, with ground rules, backlog and what is open. |
 | `log.md` | The technical record: commands, output that mattered, findings, test results, decisions. |
 | `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, and a display colour matrix in wlroots. |
-| `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf, program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
+| `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them. |
+| `charge-cap/` | Tests for the battery charge cap; the program itself is in `setup-hardware.sh`, step 5. |
 | `nightlight/`, `idle/`, `squeekboard/` | Night light helper, display-off when idle, on-screen keyboard layouts. |
 | `fingerprint/` | Patch for libfprint's ChromeOS fingerprint driver. |
 | `hibernate/` | Helpers from the hibernation work. |
 | `pen-charger.md`, `pen-charger/` | What the pen charger costs, the routes tried to switch it off, and a raw command tool for the embedded controller. |
-| `firmware/` | Read the firmware's boot settings and GBB flags from Linux, back up the flash, and set `dev_boot_usb` without ChromeOS. |
+| `firmware/` | Read the firmware's boot settings and GBB flags from Linux, back up the flash, set `dev_boot_usb` and choose the firmware slot without ChromeOS; with tests. |
 | `rescue-card/` | Refresh a bootable, encrypted rescue copy on the microSD card from a snapshot. |
 | `mdview/` | Show Markdown files formatted, in Firefox. |
 | `vnc/` | Share the tablet's screen over VNC, on the local network and over Tailscale. |

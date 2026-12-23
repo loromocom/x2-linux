@@ -2229,3 +2229,170 @@ Read only; nothing changed on the tablet. Work that follows from it: `PLAN.md`, 
 - Boot settings, byte 7 of the last records, read with vboot's `2nvstorage_fields.h` and `2info.h`: record 226 `0x3c` = running B, the boot before was A and failed; 227 and 228 `0x4c` = B after B. So the firmware left A after a failed start, around the CCD open. Why it failed is not recorded in these three.
 - Probable, not confirmed: EC 6581 has no battery sustainer, hence the failed cap. Check: `ectool cmdversions 0x96`.
 - Decisions (owner): the cap that fails safely, no fingerprint wake with the lid closed, brightness in the log, and tighter access are to be done by the agent. The return to slot A waits for a yes of its own.
+
+### The panel off the session bus: tray without updates (22 Dec, 23:23Z to 23:33Z)
+
+Read only, up to the restart of the panel at the end; no file changed on the tablet.
+
+- Symptom: the tray does not show the charger. The charger itself is fine: `ectool chargestate show` `ac = 1`, port 0 PD at 14.9 V, 2.85 A (45 W; between 23:12Z and 23:20Z both ports had agreed on 15 V, 3 A), `CROS_USBPD_CHARGER0` `online=1`, UPower `on-battery: no`, battery `Full`, 100%, 0 mA.
+- Cause: the running `lxqt-panel` has lost its connection to the session bus. Neither `org.kde.StatusNotifierWatcher` nor `eco.x2.Panel` is on the bus; `~/.local/state/tinydm.log`: `Error on DBus request(:1.47,/StatusNotifierItem,IconName): … Not connected to D-Bus server`. It goes on running and drawing, and Qt does not connect again, so the tray keeps no icon up to date. Ctrl+Esc (start menu) and the bottom-edge swipe go through `eco.x2.Panel` too, so they cannot work either.
+- When: 12:04:32Z (nm-applet saw the tray go in the same second), with the tablet awake since 11:56Z, so not by a sleep or by the hibernation of 12:28Z. This panel had been started at 11:05Z by the session, after a crash at a change of network (`QMenu::internalDelayedPopup` under `DBusMenuImporter::slotGetLayoutFinished`, the known fault).
+- Why the connection went: not known. The session's `dbus-broker` ran through and logged nothing, the journal has nothing at that second, the panel had 38 files open of 1024, its connection to the system bus is intact. No such line in the log of the session before.
+- What the tray would show, asked from LXQt's power manager directly: `Fully charged (100%)` for the battery, and a second icon, `Empty (0%)`, for the pen's charger.
+- Way back: start the panel again (`stopModule`, then `startModule` on `org.lxqt.session`, as `x2-appearance` does), or log out and in. Done with the owner's yes, 23:32Z: the old panel stopped at once, the new one holds `org.kde.StatusNotifierWatcher` and `eco.x2.Panel`, four tray items registered by themselves (notifications, battery, pen's charger, Wi-Fi), no crash, `panel.conf` unchanged. Open: the owner's look, and whether the connection is lost again; if so, a check that starts the panel again by itself.
+- Charge cap, step 1 of W1 in `PLAN.md`: cause confirmed. `ectool cmdversions 0x96` gives `0x2`, `ectool chargecontrol` says `Old EC doesn't support GET`: EC 6581 has version 1 of the command only, without the sustainer. The service had restarted 132 times since this start, and the battery stood at 100% on the charger.
+- Seen on the way, not looked into: `lxqt-powermanagement` logs `discharging: false` at every battery change, also at 11% on battery, so LXQt's own low-battery warning may never come.
+
+### Charge cap that fails safely, W1 (22 Dec, 23:36Z to 23 Dec, 01:21Z)
+
+- Fault and cause: the two entries above. EC 6581 refuses the limit (`chargecontrol normal 75 80`: `Old EC doesn't support sustainer.`) and takes `idle` and `normal`.
+- Changed in the repository and on the tablet (backup `/home/agent/x2-setup/backup/20261222-charge-cap`):
+  - `x2-charge-cap` (`setup-hardware.sh` step 5) asks for the version of the charge command at each start. With version 2 it works as before. Without it the watcher holds the cap itself with `idle` and `normal`, does not end, and tries a refused command again at every poll.
+  - `/run/x2-charge-cap.state` says who holds the cap (`ec`, `watcher`, `failed`; no file: nobody); `status` prints it.
+  - When the service ends, the unit runs `x2-charge-cap stopped`: the EC's limit if there is one, else `idle` from 75% on.
+  - The sleep hook (step 3) runs `x2-charge-cap sleep` before a sleep or a hibernation: `idle` from 75% on, if the watcher holds the cap.
+  - `x2-settings`: the note under "Charge limit" follows the state: "Works while the tablet is awake; asleep or off, the battery can charge to 100%", or "Not working: the battery charges to 100%".
+- Decisions: a refused `idle` counts as `failed` only while the charger is in, because the EC refuses it without one (its source code; not tried). The rule "draining on the charger inside the band: hold" stays with the EC's own limit; with the watcher it would end a slow charge between 75 and 80%.
+- Tests: `charge-cap/test_x2_charge_cap.py`, 34 tests. They take the programs out of `setup-hardware.sh` and run them in a scratch folder against a stand-in for `ectool` that answers like EC 6581 or 6642. All pass in the tablet's own shell and on another machine; 17 faults put in on purpose were all found.
+- On the tablet: `NRestarts=0` (154 before), state `watcher`. The switch in the settings helper takes effect within a poll (30 s), off and on. `failed`, with a stand-in mounted over `ectool` that refuses `idle`: the row says "Not working" and the service goes on; without the stand-in it is `watcher` again by itself.
+- On the real EC, charger in, battery drained for this with `chargecontrol discharge`:
+
+| | Battery | Current |
+| --- | --- | --- |
+| Hold (`idle`), 94%, 60 s | `Not charging` | 0 mA |
+| Limit lifted (`normal`), 94 to 95% | `Charging` | 1052 mA, 802 mA after 80 s |
+| Hold again, 95%, 90 s | `Not charging` | 0 mA |
+
+- A first try at 97% showed nothing: after it was full the battery asks for no charge until it is down to 94% (`constant_charge_current_max` 0, then 2.09 A).
+- Sleep hook: two sleeps fell into the draining. `Discharging` before, `Full` and 0 mA after both, so `idle` had been sent.
+- The tray shows a held battery as "Fully charged (94%)" with a dot in the ring (a plus while charging): UPower turns `Not charging` into `fully-charged`.
+- Reading `/usr/local/bin/x2-settings` from a script (`md5sum`, a Python import) makes `x2-launch-notify` announce "Opening Tablet settings…" on the screen: it watches for the file being opened. Check a copy instead.
+- The `awake` lines in the sleep log from 22 Dec, 23:53Z to 23 Dec, 01:21Z include these tests: not for comparisons.
+- Limit, as planned: asleep or off, a charge that begins below 75% goes on to 100%.
+- Open, in daily use: the stop at 80%, the start below 75%, `NRestarts` after a restart of the tablet.
+
+### The panel off the session bus again (23 Dec, 01:17Z)
+
+Read only, up to the restart of the panel at the end; no file changed on the tablet.
+
+- The panel started at 23:32Z lost its connection to the session bus at 01:17:15Z, with the same signs as on 22 Dec, 12:04:32Z, and goes on running.
+- Both times the session log has the same four failed requests, all to the battery's tray item (`ToolTip`, `IconName`, `Title`, `IconPixmap`), and no others: they were under way when the connection went. So it breaks while the panel fetches the battery icon after a change. Two losses in about 650 battery changes since the start.
+- That fetch is large: the icon is a drawn picture of 256x256, 262 KB, sent once in `IconPixmap` and once more in `ToolTip`.
+- Before the second loss the tests of the cap (entry above) had changed the battery's state four times in 47 s, and a script had read the same item 5 s earlier.
+- Not the broker's quota: the session's `dbus-broker` runs with `--max-bytes 100000000000000` and logged nothing.
+- Not known: which side closes the connection, and why. Next: a panel in a separate headless labwc with an item that changes a 256x256 icon fast, the panel under `strace`. A way round to try: the theme's battery icons in place of the drawn ring, which are smaller.
+- Panel started again with the owner's yes, 01:30Z, as on 22 Dec: `org.kde.StatusNotifierWatcher` and `eco.x2.Panel` are on the bus, four tray items, "Fully charged (95%)", `panel.conf` unchanged. Still connected at 02:03Z.
+
+### Cause of the lost connection: a separate test session (23 Dec, 01:31Z to 02:05Z)
+
+Owner's yes to the test. A headless labwc of the account `agent`, with its own home folder and settings, on `agent`'s own session bus (`dbus-broker` too), with the same panel program. Nothing started in the owner's session, nothing installed; the test files are removed.
+
+| Test | Changes | Losses |
+|---|---|---|
+| Panel with the tray only; an item of our own with a 256x256 picture in `IconPixmap` and `ToolTip`, pauses of 0 to 50 ms | 8,000 | 0 |
+| The same, tooltip text of 0 to 4,199 characters, each length once | 4,200 | 0 |
+| The owner's panel settings, LXQt's real power manager, a made-up UPower on a private system bus; percentage, rate and state at random, every 60 ms | 8,000 | 0 |
+
+- So it is not the size of the picture, the length of the text or the number of changes alone. Something of the real session is missing in the test; not known what.
+- Not the hibernation (owner's question). The first loss, 12:04:32Z, came 24 minutes before it (12:28:28Z, at 11%, by the 15% limit, which counts only while asleep), in a session that had not hibernated before. The second hit a panel started after it. The hibernation kept the panel as it was, already cut off, so the tray still showed the old state at the wake at 23:13Z. Not the moment of a wake either: 8 and 61 minutes after the last one.
+- Not the firmware (owner's question): see the entry "The loss of 16 Dec" below. What the records of the two losses say: The kernel has no message at all in the two and a half minutes around either loss, and at the second the controller had run for two hours without a restart (`ectool uptimeinfo`: up since 23:13Z, `AP resets since EC boot: 0`). The connection is between programs; the controller has no part in it.
+- UPower's history has the step from 14 to 13% in the same second as the first loss.
+- `dbus-broker` v37, from its source: it hangs up on a client without a log line when the kernel refuses to send (`ENOBUFS`, `ENOMEM` and others), at an end of file and on a damaged message header; a quota or an invalid message is logged. Against the first of these: no memory limit on the session's control groups and no `oom` event.
+- For a later look: this kernel has no tracing of system calls, `uprobe_events` is there, `strace` is not installed.
+- Open: a check that starts the panel again by itself and notes the moment (built, see below); the cause.
+
+### The loss of 16 Dec; a check that starts the panel again (23 Dec, 02:07Z to 02:25Z)
+
+- Overlooked until now: this log has a third loss, the first of the three, on the evening of 16 Dec (entry "Long press above the on-screen keyboard; bottom swipe that skipped the panel"), with the same lines in the session log, while a dock was plugged in and out. That is before the firmware changed slot (20 Dec) and before hibernation was built (18 Dec). So neither is the cause.
+- Built, owner's yes: `panel/x2-panel-check`, a user service (`setup-lxqt.sh` step 8m). `gdbus monitor` tells it when `org.kde.StatusNotifierWatcher` goes. If 10 s later the same panel process still runs and is not among the clients of the bus (`busctl --user list`), it has LXQt's session stop and start the panel; at most once a minute. If the bus or the session does not answer, or the old panel does not end, it leaves things as they are. Record: `journalctl --user -u x2-panel-check`.
+- Tests, `panel/test_x2_panel_check.py`: 18, written first; ten deliberate faults all caught.
+- Tried on the tablet in a separate headless session of `agent`, with LXQt's session program and the real panel, by shutting down the panel's bus socket from outside (`pidfd_getfd`, through `sudo`, on that test panel only):
+
+| Case | Result |
+|---|---|
+| Connection cut | Process goes on running, name gone; new panel on the bus within 18 s |
+| Cut again, a minute later | Same |
+| Panel stopped and started through the session | Check does nothing |
+| Panel crashes (the session starts it again) | Check does nothing |
+| End of the session | Check does nothing |
+
+- Installed for the owner's account 02:24Z: `/usr/local/bin/x2-panel-check`, `~/.config/systemd/user/x2-panel-check.service`, both new and equal to the repository's (md5). Active, enabled, 1.6 MB, no wake-ups in 10 s; the running panel was not touched. Not seen yet: a restart after a real loss.
+- Off: `systemctl --user disable --now x2-panel-check`.
+
+### Firmware, W0 steps 1 to 4: slot A is sound (23 Dec, 02:10Z to 02:15Z)
+
+Owner's yes to the checks and the backup. Nothing written to the flash.
+
+- **Why A was marked as failed: developer mode was off after the CCD open of 20 Dec, not a fault of the slot.** From that point the boot records run through the same five steps again and again (155 to 225): A failed 15 times and B 14 times, in turn. The firmware's own event log (`RW_ELOG`) has 59 starts from 18:18:57Z to 18:22:37Z, two to seven seconds apart, none with the developer mode mark (`0xa0`) that every other start has; then recovery by the key combination (`0x91 0f`, `0xa1 02`), and from 18:24:14Z starts with the mark. Without developer mode the firmware refuses this system from either slot, and tries the other one. The loop ended on B, so B stayed. That the missing mark is the reason is read from these records and vboot's source, not stated by the firmware.
+- Before it: record 150, A with result "success".
+- Slot A against the backup of 20 Dec: `RW_SECTION_A` equal, so is slot B, the read-only part and both VPD areas. Changed only `RW_NVRAM`, the memory training caches and the event log, which the firmware writes itself.
+- New backup `/home/agent/x2-setup/backup/20261223-firmware/flash.bin` (8 MB, read twice, root only), a second copy off the tablet, checksums equal.
+- `firmware/x2-vbnv-write.py`: new `try-a`, `stay-a` and `--dry-run`; an unknown mode is now an error. `firmware/test_x2_vbnv_write.py`: 17 tests, written first, with the slot rules of vboot's `2misc.c` as a model: after `try-a` five starts in A, then B; B at once if A fails; after `stay-a` A for good. On the tablet, as `agent` without root, on a copy of the flash: 16 bytes at `0x408e50` changed and nothing else.
+- What `try-a` would write (dry run on the real flash), slot 229 at `0x408e50`: `60 15 00 00 01 02 00 44 00 fe ff 00 00 ff ff 87`, against record 228 now, `60 10 00 00 01 02 00 4c 00 fe ff 00 00 ff ff 67`. Changed: five tries (byte 1), next slot A (byte 7), checksum.
+- In the loop each change of slot took two starts, so the first restart into A probably uses two of the five tries (EC update and its restart).
+- Owner's yes to the write, 03:28Z: `try-a` run with the battery at 95%, charger in, SD card in the slot, no hibernated session, the record equal to the one above. Slot 229 written, area read back equal to the expected bytes. The next start is the first of the five in A.
+- Restart by the owner, up at 03:29:35Z, **in slot A**: firmware `13577.1184.0`, EC `coachz_v2.0.6642` (RW), `ectool cmdversions 0x96` `0x6`. Record 231 has three tries left, so the first restart took two, as expected.
+- Charge cap: `State: ec`, `NRestarts=0`; the service set 75 to 80% on the controller and read it back at its start, then `idle` at 95%, 0 mA. In `idle` the controller shows its range as `0% ~ 0%`.
+- No failed units, no new kinds of kernel errors against the start before, Wi-Fi connected, Bluetooth, sound card and all input devices present, the large memory map (hibernation can resume).
+- Owner: sleep with the lid closed, sound, gestures, the pen's buttons, Caps Lock and Delete on their keys: pass. Sleep log: 03:32:46Z to 03:34:15Z, woken by the lid, 95% held at 0 mA.
+- `stay-a` written 03:36Z: slot 232 at `0x408e80`, `60 10 00 00 01 02 00 10 00 fe ff 00 00 ff ff 58`, read back equal. No tries left to count, next slot A, result "unknown".
+- Restart by the owner, up at 03:36:49Z: slot A, firmware `13577.1184.0`, EC 6642, `State: ec`, no failed units, no new kinds of kernel errors. The firmware's own record 233 is byte for byte the one from before the CCD open (152 and 153): `60 10 00 00 01 02 00 00 00 fe ff 00 00 ff ff 6f`. **W0 done**; `dev_boot_usb` is still set.
+- Left from 20 Dec: the security chip's CCD is open; stays so for now (owner, 23 Dec). Not seen yet: the charge stopping at 80% during a sleep. The second restart of step 8 comes with daily use.
+
+### The panel's crash at a change of network: cause found, reproduced (23 Dec, 03:40Z to 03:50Z)
+
+Owner's guess: the "Available networks" submenu, drawn to the left or right near the edge of the screen. The submenu it is; the side makes no difference. Nothing changed on the tablet yet.
+
+- Crash records: six of the owner's panel. Four are the same to the instruction (19 Dec 05:31Z, 20 Dec 19:08Z and 19:09Z, 22 Dec 11:04Z): `DBusMenuImporter::slotGetLayoutFinished` -> `QMenu::setActiveAction` -> `QMenu::internalDelayedPopup + 0x4ac`. The registers in the records and the machine code there: the submenu's place is already worked out and `popup()` has returned, but the pointer to the submenu is null. The other two (18 Dec 10:39Z, four seconds apart) are another fault, in Qt's pen input (`processTabletEvent`); not seen since.
+- How: `nm-applet` changes its menu when networks come and go. `libdbusmenu-lxqt` then builds the menu anew and opens the submenu again; while doing so it waits for the program's answer in an event loop of its own, inside Qt's `popup()`. A tap in that moment closes the menus, and Qt goes on with a submenu that is gone.
+- Reproduced in a separate headless session with the real panel, a made-up tray program with the same kind of menu and a virtual pointer (answer after 400 ms):
+
+| While the submenu is opened again | Tray at the right edge (submenu to the left) | Tray at the left (submenu to the right) |
+|---|---|---|
+| No change of the list, tap on a network | works | works |
+| Nothing | fine | fine |
+| Pointer moves over other entries, or away | fine | fine |
+| The list changes again | fine | fine |
+| **Tap on a network** | **crash**, same instruction | **crash**, same instruction |
+
+- The tap is lost with the crash: in all four cases NetworkManager got no request from `nm-applet`; the connection was made 16 to 78 s later by another program. The tray icon after a restart of the panel follows a change (tested with a program on `nm-applet`'s tray library).
+- Upstream has a workaround for exactly this, `libdbusmenu-lxqt` commit `145c97c716` (4 Dec 2026): no user input during that wait, and no rebuilding of the menus above. In no release yet (0.5.0 of 5 Nov is without it; the tablet has 0.4.0).
+- Not the cause of the silent loss of the bus connection, which is another fault.
+
+### The panel's crash at a change of network: fixed (23 Dec, 03:52Z to 04:05Z)
+
+Owner's yes to the downloads, the build and the installation if the crash test passes.
+
+- `panel/dbusmenu-submenu-crash.patch`: upstream's change, unaltered, on `libdbusmenu-lxqt` 0.4.0 (archive's sha512 equal to the one in Alpine's recipe). `panel/build-x2-panel.sh` builds the library with it into `/usr/local/lib/x2-panel`, and the panel with that folder as its library path. Only this panel uses the copy; the packaged library is untouched. New `X2PANEL_STAGE=<folder>`: build without installing.
+- `panel/test-menu-crash.sh` and `panel/menu-crash-driver.py`: the crash test of the entry above, for the repository. Run as `agent`, 400 ms answer, three rounds, tray at the right and at the left:
+
+| | Tap on a network while the menu is read again | The five other cases |
+|---|---|---|
+| Panel in use until now | crash, both sides | - |
+| New panel, packaged library (control) | crash, both sides | - |
+| New panel, patched library | **no crash**, both sides | no crash, both sides |
+
+- With the fix such a tap closes the menu; it does not choose the network. The menu has to be opened again.
+- Build packages: `apk` would have upgraded nine installed packages along with them for good (mesa 26.3.1 to 26.3.2 with the drivers, `sqlite-libs`, `libtasn1`), so they were not installed into the system. Built in a folder with a small system of its own instead (`apk --root`, `bwrap`): `/home/agent/x2-setup/x2panel/root`, 4.2 GB. The system's 1032 packages are the same as before; Qt and LXQt versions in the folder equal to the system's.
+- Installed 04:05Z, equal to the tested files; panel restarted through LXQt's session: four tray items back, the patched library loaded, `panel.conf` unchanged. Backup: `/home/agent/x2-setup/backup/20261223-panel-menu-crash/lxqt-panel` (with it the packaged library is used again).
+- The build folder is kept until the owner says so. When a release of the library has the fix, the patch can go: the build script stops at a version other than 0.4.0 and says so.
+
+### The panel ended once more, at a new network: a second fault, fixed (23 Dec, 04:13Z to 04:54Z)
+
+- Owner's test: the panel restarted once while a new network was being chosen; joining it and three changes between saved networks went through from the tray afterwards.
+- No crash record. Session log, 04:13:33Z: `qt.qpa.wayland: Failed to create grabbing popup ... StatusNotifierMenuWindow`, then `xdg_surface#57: error 1: xdg_popup has no parent` and `The Wayland connection experienced a fatal error: Protocol error`. A program that breaks the display protocol is disconnected and ends with code 255, so nothing is recorded as a crash.
+- Cause: at each reading of the menu `libdbusmenu-lxqt` took all entries out and put the new ones in. In between the menu had no size, and Qt hides a visible widget's window then (`QWidgetPrivate::setGeometry_sys`). On Wayland its popup was gone and could not always be opened again; the next submenu had no parent. Seen in the protocol trace (`WAYLAND_DEBUG=1`): `get_popup(..., nil, ...)`.
+- Was it there before the first fix? In random taps with the packaged library the panel always ended by the crash first (14 of 14), so the first fix probably uncovered it.
+- Fix, our own: `panel/dbusmenu-empty-menu.patch`, a blank entry stays in the menu until the new ones are in. Not in upstream's code (looked at 23 Dec); worth reporting there.
+- `panel/test-menu-crash.sh` has a new case `random`: the menu is made anew with new numbers all the time, as `nm-applet` does, with 70 s of random taps from a fixed seed.
+
+| Library | `random`, 70 s each | Fixed cases, both sides |
+|---|---|---|
+| First fix only | 4 of 4 end with "xdg_popup has no parent" | pass |
+| Both fixes | **8 of 8 pass** (4 seeds, both sides) | 12 of 12 pass |
+
+- Installed 04:53Z (library only; the panel program is byte for byte the same), panel restarted. Backup of the library before: `.../backup/20261223-panel-menu-crash/libdbusmenu-lxqt.so.0.first-fix-only`.
+- Owner's test: a new network from the tray, pass. The logs agree (04:56Z): one new network and one change to a saved one asked for by `nm-applet`, the panel is still the process of 04:53Z, no protocol error and no popup warning since. **Done.**
+- Build folder deleted 05:00Z (owner's yes): 4.2 GB, the system partition from 18.2 to 14.0 GB used. The fixed panel and the backups are elsewhere.
+- More space, owner's yes to each item (05:05Z to 05:09Z): 398 downloaded package files in `/var/cache/apk` (1.1 GB), two old Claude Code versions (643 MB), 179 crash records (about 235 MB), leftovers of builds and tests in `/home/agent/x2-setup` (`look`, `nightlight`, `stage`, `x2-build`, `x2-bluetooth.new`) and `/root` (`.cache/x2-labwc`, `x2-hib-logs`, `x2-labwc-build`), about 40 MB. Older entries name some of these paths; they are gone now. `/usr/local/bin/labwc` still has `/root/.cache/x2-labwc/dev/usr/lib` as a library path from its build; it runs as the owner's account, which cannot read `/root`, and starts without it (`--version`, no library missing). After all of it: 12.1 GB used.
+- Kept: three crash records of 18 Dec not looked into (two of the panel in Qt's pen input, one of labwc from a series of 28: `handle_renderer_lost`, `reload_config_and_theme`, `theme_finish`), the journal, all backups, `gsctool-build`, the 8 GB swap file for hibernation.
