@@ -14,6 +14,10 @@
 #   title bar button pictures (x2-light) for the light look;
 # - launcher: Manrope, taller rows, rounder;
 # - notifications: top right, rounded, in the same greys;
+# - LXQt's own parts (start menu, the panel's and the tray's menus, calendar,
+#   volume popup, power menu): the same greys and blue, taller rows
+#   (lxqt-panel-look.qss, lxqt-leave-look.qss; 23 Dec);
+# - the desktop's icon labels in the font set in LXQt, family and size;
 # - x2-appearance switches dark and light ("Dark look" in x2-settings).
 # Back to the old look: style=Fusion in ~/.config/lxqt/lxqt.conf, and the
 # files this replaces are kept beside them as *.x2-before-look.
@@ -121,9 +125,62 @@ Notification QLabel, Notification #appLabel, Notification #summaryLabel, Notific
 EOF
 fi
 
+# The start menu, the menus the panel draws (its own and the tray icons'),
+# calendar, volume popup and tooltips, and the power menu: until 23 Dec still
+# the Leech theme's black and navy. Our block is always the file's end, as
+# with the notifications above.
+[ -d "$D/lxqt/themes/x2-dark/assets" ] && cp "$here"/lxqt-assets/*.svg "$D/lxqt/themes/x2-dark/assets/"
+for pair in lxqt-panel.qss:lxqt-panel-look.qss lxqt-leave.qss:lxqt-leave-look.qss; do
+    Q="$D/lxqt/themes/x2-dark/${pair%%:*}"
+    [ -f "$Q" ] || continue
+    keep "$Q"
+    sed -i '/^\/\* x2 look: /,$d' "$Q"
+    cat "$here/${pair##*:}" >> "$Q"
+done
+
 # LXQt's own parts (panel and its menus, power menu, notifications) take
 # their colours from the LXQt theme: the light twin of x2-dark
 python3 "$here/x2-lxqt-light.py"
+# its running parts read the theme again when this stamp changes
+grep -q '^__theme_updated__=' "$C/lxqt/lxqt.conf" 2>/dev/null &&
+    sed -i "s|^__theme_updated__=.*|__theme_updated__=$(date +%s)000|" "$C/lxqt/lxqt.conf"
+
+# The desktop's icon labels: the font set in LXQt, family and size (they were
+# in "Sans 11", the file manager's own default, beside Manrope 10 everywhere
+# else). The desktop program writes this file itself when it ends, so while it
+# runs it is stopped for the edit through LXQt's session, which runs it. File
+# manager windows are the same program and would close with it: while one is
+# open the labels are left, with a line saying so.
+P="$C/pcmanfm-qt/lxqt/settings.conf"
+font=$(awk '/^\[/ { s = $0 } s == "[Qt]" && /^font=/ { sub(/^font="?/, ""); print; exit }' "$C/lxqt/lxqt.conf" 2>/dev/null)
+fam=${font%%,*}; size=${font#*,}; size=${size%%,*}
+case "$size" in ''|*[!0-9.]*) fam= ;; esac      # no size to read: leave the labels
+if [ -f "$P" ] && [ -n "$fam" ] && ! sed -n '/^\[Desktop\]/,/^\[/p' "$P" | grep -q "^Font=\"\{0,1\}$fam,$size,"; then
+    desk() { pgrep -u "$(id -u)" -x pcmanfm-qt >/dev/null 2>&1; }
+    lx() { gdbus call --session --dest org.lxqt.session --object-path /LXQtSession --method "org.lxqt.session.$1" lxqt-desktop.desktop >/dev/null 2>&1; }
+    was=no
+    if desk; then
+        if command -v wlrctl >/dev/null 2>&1 && wlrctl toplevel list 2>/dev/null | grep -q '^pcmanfm-qt:'; then
+            was=window
+        else
+            was=yes; lx stopModule || true
+            i=0; while desk && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done
+        fi
+    fi
+    if [ "$was" = window ]; then
+        echo "   desktop font NOT set: a file manager window is open and would close; close it and run this again" >&2
+    elif desk; then
+        echo "   desktop font NOT set: the desktop program runs and could not be stopped" >&2
+    else
+        keep "$P"
+        if sed -n '/^\[Desktop\]/,/^\[/p' "$P" | grep -q '^Font='; then
+            sed -i "/^\[Desktop\]/,/^\[/ s|^Font=\(\"\{0,1\}\)[^,]*,[^,]*,|Font=\1$fam,$size,|" "$P"
+        else
+            sed -i "/^\[Desktop\]/a Font=\"$fam,$size,-1,5,400,0,0,0,0,0,0,0,0,0,0,1,,0,0\"" "$P"
+        fi
+        [ "$was" = no ] || lx startModule || echo "   the desktop program was NOT started again" >&2
+    fi
+fi
 
 # and the colours, dark unless light was chosen before
 m=dark; grep -q '^theme=x2-light' "$C/Kvantum/kvantum.kvconfig" 2>/dev/null && m=light

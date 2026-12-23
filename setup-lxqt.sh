@@ -1611,8 +1611,10 @@ fi
 
 echo "== 8k. the look: one style for Qt, GTK and labwc, dark or light (skip with X2_LOOK=0)"
 # Kvantum themes, adw-gtk3, the settings portal, rounder frames with shadows,
-# the launcher, notifications top right, and x2-appearance (the "Dark look"
-# switch in x2-settings). All of it is in look/install-look.sh, with the
+# the launcher, notifications top right, LXQt's own menus (start menu, panel
+# and tray menus, power menu) and the desktop's labels in the same look, and
+# x2-appearance (the "Dark look" switch in x2-settings). It comes after 8g,
+# which writes the theme file this adds to. All of it is in look/install-look.sh, with the
 # reasons; the Kvantum themes were made on 18 Dec 2026 from KvMojave and
 # KvMojaveLight (package kvantum-themes, not needed afterwards).
 if [ "${X2_LOOK:-1}" != 0 ]; then

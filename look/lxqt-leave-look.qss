@@ -1,0 +1,50 @@
+/* x2 look: the power menu in the greys and the blue of the look; see
+   lxqt-panel-look.qss for the rules this block keeps to. Put at the end of the
+   dark theme's lxqt-leave.qss by look/install-look.sh. */
+QDialog {
+    color: #f2f2f2;
+    background: #2e2e32;
+    border: 1px solid #46464b;
+}
+QLabel {
+    color: #f2f2f2;
+    background: transparent;
+}
+/* the list takes its ground from a picture only (as the packaged theme notes) */
+QAbstractItemView {
+    color: #f2f2f2;
+    background: #2e2e32;
+    background-image: url(assets/x2-bg.svg);
+    border: none;
+    outline: none;
+}
+QAbstractItemView::item {
+    color: #f2f2f2;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    padding: 6px;
+}
+QAbstractItemView::item:hover { background: rgba(255, 255, 255, 22); }
+QAbstractItemView::item:selected {
+    color: white;
+    background: #3584e4;
+}
+QPushButton, QToolButton {
+    color: #f2f2f2;
+    background: rgba(255, 255, 255, 24);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 20px;
+    margin: 0px 6px;
+}
+QPushButton:hover, QToolButton:hover {
+    color: #f2f2f2;
+    background: rgba(255, 255, 255, 44);
+    border: 1px solid transparent;
+}
+QPushButton:pressed, QToolButton:pressed {
+    color: #f2f2f2;
+    background: rgba(255, 255, 255, 60);
+    border: 1px solid transparent;
+}
+QPushButton:focus, QToolButton:focus { border: 1px solid #3584e4; }
