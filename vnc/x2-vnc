@@ -7,8 +7,11 @@
 #   x2-vnc off         stop, and stay off
 #   x2-vnc             say whether it is on, and at which addresses
 #   x2-vnc toggle      on or off (launcher entry "Share screen (VNC)")
-#   x2-vnc small       send a quarter of the pixels (1080x720): faster, softer
-#   x2-vnc full        back to the panel's own 2160x1440
+#   x2-vnc small       send a quarter of the pixels (1080x720): faster, softer.
+#                      This is what it does unless told otherwise
+#   x2-vnc full        send the panel's own 2160x1440. Either choice is kept
+#   x2-vnc away, back  take the small screen away while the panel is off, and
+#                      bring it back (x2-dock does that; the choice stays)
 #   x2-vnc password    set another password ("password -" reads it from standard
 #                      input: the settings window does that)
 #   x2-vnc serve       run the server (the user service x2-vnc.service does)
@@ -34,6 +37,7 @@ conf="$dir/config"
 key="$dir/rsa_key.pem"
 ctl="${XDG_RUNTIME_DIR:=/run/user/$(id -u)}/x2-vnc.ctl"
 export XDG_RUNTIME_DIR
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 
 die() {
     echo "x2-vnc: $*" >&2
@@ -68,19 +72,24 @@ set_password() {
 }
 
 serve() {
-    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
     [ -s "$conf" ] || { echo "x2-vnc: no password set; run: x2-vnc on" >&2; exit 1; }
     # Configurations written before 22 Dec 2026, 07:00Z, allowed logins without encryption.
     sed -i 's/^relax_encryption=true$/relax_encryption=false/' "$conf"
     # -R: a viewer's window size never changes the tablet's display mode.
     # -r: draw the pointer into the picture. Sent separately it is a 512x512
     #     image here, and TigerVNC gives up on it ("Too big cursor").
-    # Started again while "small" is on (a new password): stay with that screen.
+    # At login the small screen is made first. Started again (a new password) it
+    # may be there already.
+    if wants_small && ! add_small; then
+        echo "x2-vnc: no small screen; sending the full picture" >&2
+        take_away || true
+    fi
     if has_small; then set -- -o x2-vnc; else set --; fi
     exec wayvnc -R -r "$@" -C "$conf" -S "$ctl" 0.0.0.0:5900
 }
 
 is_on() { systemctl --user -q is-active x2-vnc.service; }
+answers() { wayvncctl -S "$ctl" version >/dev/null 2>&1; }
 
 # Can others connect at this interface's address? (The marks: x2-vnc-networks.)
 shared() {
@@ -102,18 +111,23 @@ turn_on() {
     command -v wayvnc >/dev/null || die "wayvnc is not installed"
     [ -s "$conf" ] || set_password
     # One started by hand (as before 22 Dec 2026, 07:00Z) holds the port.
-    if ! is_on && wayvncctl -S "$ctl" version >/dev/null 2>&1; then
+    if ! is_on && answers; then
         wayvncctl -S "$ctl" wayvnc-exit >/dev/null 2>&1 || true
         sleep 1
     fi
     systemctl --user -q enable x2-vnc.service || die "the service is not installed"
     systemctl --user restart x2-vnc.service || die "could not start"
-    sleep 1
-    is_on || die "it did not stay up; see: systemctl --user status x2-vnc"
+    # The small screen comes first and takes a few seconds.
+    n=0
+    until answers; do
+        n=$((n + 1))
+        sleep 1
+        is_on && [ $n -lt 12 ] || die "it did not stay up; see: systemctl --user status x2-vnc"
+    done
 }
 
 turn_off() {
-    if has_small; then (full) >/dev/null || true; fi
+    take_away || true
     systemctl --user -q disable --now x2-vnc.service
 }
 
@@ -121,36 +135,76 @@ turn_off() {
 # the same part of the desktop (scale 0.875, where the panel has 1.75), and
 # wayvnc sends that one; the panel stays as it is. labwc adds and removes it only
 # by an action, bound to two keys no keyboard here has (rc.xml, setup-lxqt.sh).
-# Do not switch the panel off and on around this: labwc 0.20.3 crashed on that
-# in a test (22 Dec 2026). Lasts until "full", "off" or the end of the session.
+# Never switch the panel off while this screen is there: windows move to it, where
+# nobody sees them. x2-dock calls "away" and "back" around that. (A crash of labwc
+# there in tests: wlroots 0.20.2, only for a screen without a list of fixed modes,
+# as the test desktop has. Never switch the screen "x2-vnc" itself off and on with
+# wlr-randr while wayvnc runs.)
+# It has the panel's shape, upright or lying; x2-rotate turns it with the panel.
+# Made at every login while sharing is on, unless "full" was chosen.
 panel="${X2_OUTPUT:-eDP-1}"
 has_small() { wlr-randr 2>/dev/null | grep -q '^x2-vnc '; }
 
-small() {
-    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-    wayvncctl -S "$ctl" version >/dev/null 2>&1 || die "sharing is off; first: x2-vnc on"
+wants_small() { [ ! -e "$dir/full" ]; }
+
+small_size() {
+    case $(wlr-randr | awk -v o="$panel" '/^[^ ]/ { n = $1 } n == o && /^ *Transform:/ { print $2 }') in
+        90|270) echo 720x1080 ;;
+        *) echo 1080x720 ;;
+    esac
+}
+
+panel_is_on() {
+    wlr-randr | awk -v o="$panel" '/^[^ ]/ { n = $1 } n == o && /^ *Enabled: yes/ { on = 1 } END { exit !on }'
+}
+
+add_small() {
     if ! has_small; then
+        panel_is_on || return 1
         # A fixed place for the panel, or labwc moves it beside the new screen.
-        wlr-randr --output "$panel" --pos 0,0
-        wtype -k XF86Launch8
-        sleep 1
-        has_small || die "labwc did not add the screen (is the key in rc.xml?)"
+        wlr-randr --output "$panel" --pos 0,0 || return 1
+        wtype -k XF86Launch8 || return 1
+        n=0
+        until has_small; do
+            n=$((n + 1)); [ $n -le 10 ] || return 1
+            sleep 0.3
+        done
     fi
-    wlr-randr --output x2-vnc --custom-mode 1080x720 --scale 0.875 --pos 0,0
-    wlr-randr --output "$panel" --pos 0,0
+    # Once more if the panel was turned meanwhile.
+    for n in 1 2 3; do
+        size=$(small_size)
+        wlr-randr --output x2-vnc --custom-mode "$size" --scale 0.875 --pos 0,0 || return 1
+        wlr-randr --output "$panel" --pos 0,0 || return 1
+        sleep 1
+        if [ "$(small_size)" = "$size" ]; then return 0; fi
+    done
+}
+
+take_away() {
+    has_small || return 0
+    wayvncctl -S "$ctl" output-set "$panel" >/dev/null 2>&1 || true
     sleep 1
-    wayvncctl -S "$ctl" output-set x2-vnc >/dev/null || { full; die "wayvnc did not take the small screen"; }
-    echo "Resolution for the other computer set to 1080x720."
+    wtype -k XF86Launch9 || return 1
+    sleep 1
+    ! has_small
+}
+
+send_small() { add_small && wayvncctl -S "$ctl" output-set x2-vnc >/dev/null; }
+
+small() {
+    rm -f "$dir/full"
+    if ! answers; then echo "Resolution for the other computer: 1080x720, once sharing is on."; return; fi
+    if ! panel_is_on; then echo "Resolution for the other computer: 1080x720, once the built-in screen is on."; return; fi
+    send_small || { take_away || true; die "the small screen did not come (are its keys in rc.xml?); the full picture is sent"; }
+    echo "Resolution for the other computer set to $size, now and at every login."
     echo "To go back to full resolution, run: x2-vnc full"
 }
 
 full() {
-    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-    wayvncctl -S "$ctl" output-set "$panel" >/dev/null 2>&1 || true
-    sleep 1
-    if has_small; then wtype -k XF86Launch9; sleep 1; fi
-    if has_small; then die "the small screen is still there"; fi
-    echo "Resolution for the other computer set to full (2160x1440)."
+    mkdir -p "$dir"
+    : > "$dir/full"
+    take_away || die "the small screen is still there"
+    echo "Resolution for the other computer set to full (2160x1440), now and at every login."
     echo "For a faster, softer picture, run: x2-vnc small"
 }
 
@@ -164,6 +218,8 @@ case ${1:-status} in
         if [ -t 0 ]; then printf 'Press Enter to close. '; read -r _ || true; fi ;;
     small) small ;;
     full) full ;;
+    away) take_away ;;
+    back) if wants_small && answers; then send_small || take_away; fi ;;
     password) set_password "${2:-}"; if is_on; then systemctl --user restart x2-vnc.service; fi ;;
     serve) serve ;;
     *) echo "usage: x2-vnc [on|off|toggle|small|full|password]" >&2; exit 2 ;;

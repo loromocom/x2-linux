@@ -408,7 +408,12 @@ layout() {
         /^  Position:/ { if (on[name]) print name, $2 }'
 }
 
+# The small screen that x2-vnc lays over the built-in one goes first and comes
+# back last: windows would move to it, where nobody sees them.
+sharing() { command -v x2-vnc >/dev/null 2>&1 && X2_OUTPUT=$OUTPUT x2-vnc "$1" >/dev/null 2>&1; }
+
 screen_off() {
+    sharing away
     layout > "$SAVED"
     wlr-randr --output "$OUTPUT" --off >/dev/null 2>&1
 }
@@ -421,6 +426,7 @@ screen_on() {
         echo "$now" | grep -q "^$name " && wlr-randr --output "$name" --pos "$pos" >/dev/null 2>&1
     done < "$SAVED" 2>/dev/null
     rm -f "$SAVED"
+    sharing back
 }
 
 # A helper that was stopped while the screen was off: switch it on again.
@@ -439,7 +445,8 @@ while :; do
         fi
         sleep 2     # closed: look again for the display being unplugged
     else
-        [ $off = 1 ] && { screen_on; off=0; }
+        # It takes some seconds; the cover may have been closed again meanwhile.
+        [ $off = 1 ] && { screen_on; off=0; continue; }
         # Open: nothing to watch but the lid.
         if [ -d "$DIR" ]; then
             inotifywait -qq -e moved_to -e close_write -e create "$DIR" 2>/dev/null || sleep 5

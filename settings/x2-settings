@@ -41,6 +41,7 @@ MICRULE = "/etc/udev/rules.d/72-x2-mic-off.rules"
 NIGHT_CONF = os.path.join(CONFIG, "x2-nightlight.conf")
 NIGHT_STATUS = os.path.join(RUN, "x2-nightlight.status")
 VNC_CONF = os.path.join(CONFIG, "x2-vnc", "config")
+VNC_FULL = os.path.join(CONFIG, "x2-vnc", "full")    # there: full resolution chosen; see x2-vnc
 VNC_NETWORKS = "/etc/x2-vnc-networks"       # those screen sharing is open on, by UUID; see x2-vnc-networks
 CAPOFF = "/run/x2-charge-cap.off"
 CAPSTATE = "/run/x2-charge-cap.state"       # who holds the limit: ec, watcher, failed; see x2-charge-cap
@@ -156,13 +157,8 @@ def set_vnc(on):
 
 
 def vnc_small():
-    return re.search(r"^x2-vnc ", out("wlr-randr"), re.M) is not None
-
-
-def vnc_small_note():
-    if not vnc_on():
-        return "Needs screen sharing on"
-    return "Faster and softer on the other computer, until logout; this screen stays sharp. Switch off before rotating"
+    """The choice, which x2-vnc keeps: 720p unless full resolution was chosen."""
+    return not os.path.exists(VNC_FULL)
 
 
 def networks():
@@ -661,8 +657,8 @@ def rows():
             ("switch", "vnc", "Screen sharing (VNC)", vnc_note, vnc_on, set_vnc),
             ("switch", "vnc-network", "Share on this network", share_here_note,
              lambda: shared_on(network_here()), share_here),
-            ("switch", "vnc-small", "Share at 720p", vnc_small_note, vnc_small,
-             lambda on: vnc("small" if on else "full") if vnc_on() else None),
+            ("switch", "vnc-small", "Share at 720p", "Faster and softer on the other computer; this screen stays sharp", vnc_small,
+             lambda on: vnc("small" if on else "full")),
             ("password", "vnc-password", "Screen sharing password",
              lambda: "Set" if vnc_password_set() else "Not set",
              "Screen sharing password",
