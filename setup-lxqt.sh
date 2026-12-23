@@ -273,12 +273,22 @@ set_orientation() { # normal | 90 | 180 | 270 (wlr-randr transform names)
             -e "s|<tablet rotate=\"[0-9]*\"|<tablet rotate=\"$r\"|" "$RC" > "$RC.x2tmp" \
             && mv "$RC.x2tmp" "$RC"
     fi
+    # The split on-screen keyboard has a layout for each shape of the screen. The
+    # list of layouts names the one that fits; Squeekboard follows it at once.
+    case "$1" in
+        90|270) from="'us+split'"; to="'us+split-tall'" ;;
+        *)      from="'us+split-tall'"; to="'us+split'" ;;
+    esac
+    list=$(gsettings get org.gnome.desktop.input-sources sources 2>/dev/null)
+    case "$list" in
+        *"$from"*) gsettings set org.gnome.desktop.input-sources sources "$(echo "$list" | sed "s/$from/$to/")" ;;
+    esac
     sleep 0.3
     pkill -HUP -x labwc
 }
 
 if [ "$1" = reset ]; then
-    cur=$(wlr-randr 2>/dev/null | sed -n 's/^ *Transform: *//p' | head -1)
+    cur=$(wlr-randr 2>/dev/null | awk -v o="$OUTPUT" '/^[^ ]/ { n = $1 } n == o && /^ *Transform:/ { print $2 }')
     if [ "$cur" != normal ] || ! grep -q '<calibrationMatrix>1 0 0 0 1 0</calibrationMatrix>' "$RC" 2>/dev/null; then
         set_orientation normal
     fi
@@ -305,11 +315,26 @@ gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true |
 # On-screen keyboard with Esc, Tab, Ctrl, Alt and arrows in every program:
 # Squeekboard's terminal layout, installed as the normal US layout and
 # rearranged like a tablet keyboard (Backspace after "p", Enter after "l").
-# The two files sit next to this script in squeekboard/.
+# The files sit next to this script in squeekboard/. "us+split" is the same
+# keyboard in two halves for the thumbs (trial, 2026-12-23), a second layout in
+# the menu of the keyboard's own layout key; "us+split-tall" is the same for
+# portrait, and x2-rotate puts the one that fits into the list.
 here=$(dirname "$0")
 if [ -e "$here/squeekboard/us.yaml" ]; then
     mkdir -p "$HOME/.local/share/squeekboard/keyboards"
-    cp "$here/squeekboard/us.yaml" "$here/squeekboard/us_wide.yaml" "$HOME/.local/share/squeekboard/keyboards/"
+    cp "$here/squeekboard/us.yaml" "$here/squeekboard/us_wide.yaml" "$here/squeekboard/us+split_wide.yaml" "$here/squeekboard/us+split-tall_wide.yaml" "$HOME/.local/share/squeekboard/keyboards/"
+    # Address, mail and terminal fields ask for a layout from a folder of their
+    # own; without these links they would get Squeekboard's unsplit one.
+    for d in url email terminal; do
+        mkdir -p "$HOME/.local/share/squeekboard/keyboards/$d"
+        for f in us+split_wide.yaml us+split-tall_wide.yaml; do
+            ln -sf "../$f" "$HOME/.local/share/squeekboard/keyboards/$d/$f"
+        done
+    done
+    # The first in the list is the one in use; a list that is there is left alone.
+    case "$(gsettings get org.gnome.desktop.input-sources sources 2>/dev/null)" in
+        "@a(ss) []") gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('xkb', 'us+split')]" || true ;;
+    esac
 # Narrower gaps between the keys (Squeekboard reads the user's GTK 3 style).
 # Left alone if a gtk.css is already there.
 mkdir -p "$HOME/.config/gtk-3.0"
@@ -319,6 +344,25 @@ mkdir -p "$HOME/.config/gtk-3.0"
 sq_view sq_button,
 sq_view.wide sq_button {
     margin: 1px;
+}
+EOF
+# The blank parts of the split layout, also into a gtk.css that is there already.
+grep -q 'sq_button.gap-low' "$HOME/.config/gtk-3.0/gtk.css" || cat >> "$HOME/.config/gtk-3.0/gtk.css" <<'EOF'
+
+/* x2: the blank parts of the split on-screen keyboard layout
+   (squeekboard/us+split_wide.yaml): keys that are not drawn. */
+sq_button.gap,
+sq_button.gap-2,
+sq_button.gap-3,
+sq_button.gap-low,
+sq_button.gap-top,
+sq_button.edge,
+sq_button.edge-2,
+sq_button.edge-top {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: transparent;
 }
 EOF
 else

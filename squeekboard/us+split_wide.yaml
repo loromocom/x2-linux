@@ -1,0 +1,396 @@
+# Squeekboard layout for the x2 11 in two halves, for the thumbs in landscape
+# (trial, 2026-12-23). Installed by setup-lxqt.sh beside the normal layout,
+# us_wide.yaml, which it does not replace: the keyboard's own layout key lists
+# both ("us" and "us+split").
+#
+# Widths are in the units of us_wide.yaml, and the whole is as wide as that one
+# (950.976), so the scale and the height of the keys on the screen are the same.
+# In landscape one unit is 0.244 mm:
+#   key           39.36: 9.6 mm (normal layout 15 mm)
+#   left half     5.5 keys, from 20.5 to 73 mm from the left edge
+#   right half    6.5 keys, from 15 to 77.5 mm from the right edge
+#   blank         86 mm between the letters of the two halves
+# "b" is on the right (the owner's choice), which leaves the left half a key
+# narrower. It stands 5 mm further in, so that "q" needs less of a bend of the
+# thumb. Wider keys (10.8 mm) put the inner letters, "t", "v", "y" and "b", out
+# of the thumb's range: it came down on the key before them.
+# The top row and the F keys are wider than the letters because of their names.
+# The layout key sits at the end of the left half because the normal layout has
+# it at that place on the screen.
+# The keys named "gap" and "edge" are drawn as nothing by ~/.config/gtk-3.0/gtk.css.
+---
+margins: { top: 4, side: 61.824, bottom: 4 }
+outlines:
+    default:       { width: 39.36, height: 42 }
+    change-view:   { width: 59.04, height: 42 }
+    special:       { width: 39.36, height: 42 }
+    special-2:     { width: 59.04, height: 42 }
+    special-3:     { width: 78.72, height: 42 }
+    small-row:     { width: 48.576, height: 25.2 }
+    spaceline:     { width: 137.76, height: 42 }
+    spaceline-2:   { width: 157.44, height: 42 }
+    spaceline-3:   { width: 216.48, height: 42 }
+    action:        { width: 80.96, height: 42 }
+    change-view-2: { width: 80.96, height: 42 }
+    edge:          { width: 22.08, height: 42 }
+    edge-2:        { width: 41.76, height: 42 }
+    edge-top:      { width: 22.08, height: 25.2 }
+    gap:           { width: 352.608, height: 42 }
+    gap-2:         { width: 391.968, height: 42 }
+    gap-low:       { width: 313.248, height: 42 }
+    gap-3:         { width: 319.488, height: 42 }
+    gap-top:       { width: 368.064, height: 25.2 }
+
+views:
+    base:
+        - "edge-Esc Esc-small Tab-small Ctrl Alt Shift gap-top ↑ ↓ ← →"
+        - "edge-q q w e r t gap y u i o p BackSpace"
+        - "edge-a a s d f g gap h j k l Return"
+        - "edge-shift show_upper z x c v gap b n m , . /"
+        - "edge-123 show_numbers space preferences gap-low space-2 - show_actions"
+    upper:
+        - "edge-Esc Esc-small Tab-small Ctrl Alt Shift gap-top PageUp PageDown Home End"
+        - "edge-Q Q W E R T gap Y U I O P BackSpace"
+        - "edge-A A S D F G gap H J K L Return"
+        - "edge-shift show_upper Z X C V gap B N M ! ? |"
+        - "edge-123 show_numbers space preferences gap-low space-2 _ show_actions"
+    numbers:
+        - "edge-Esc Esc-small Tab-small Ctrl Alt Shift gap-top-numbers ↑ ↓ ← →"
+        - "edge-1 1 2 3 4 5 gap-numbers 6 7 8 9 0 BackSpace"
+        - "edge-* * # $ / & gap-numbers - + ( ) Return"
+        - "edge-symbols show_symbols , \" ' : gap-2-numbers ; ! ? \\ _"
+        - "edge-ABC show_letters space preferences gap-low-numbers space-3 ."
+    symbols:
+        - "edge-Esc Esc-small Tab-small Ctrl Alt Shift gap-top-symbols ↑ ↓ ← →"
+        - "edge-~ ~ ` · √ π gap-symbols τ ÷ × ¶ @ BackSpace"
+        - "edge-© © ® £ € ¥ gap-symbols ^ ° { } Return"
+        - "edge-123 show_numbers % | < > gap-2-symbols = [ ] \\ _"
+        - "edge-ABC show_letters space preferences gap-low-symbols space-3 ."
+    actions:
+        - "edge-Esc Esc-small Tab-small Ctrl Alt Shift gap-top-actions PageUp PageDown Home End"
+        - "edge-F1 F1 F2 F3 gap-3-actions F4 F5 F6"
+        - "edge-F7 F7 F8 F9 gap-3-actions F10 F11 F12"
+        - "edge-Esc-2 Esc Tab Pause gap-3-actions Insert Up Del"
+        - "edge-ABC show_letters_actions Menu Break gap-3-actions Left Down Right"
+
+buttons:
+    show_upper:
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        outline: "change-view"
+        icon: "key-shift"
+    BackSpace:
+        outline: "special-2"
+        icon: "edit-clear-symbolic"
+        action: "erase"
+    preferences:
+        action: "show_prefs"
+        outline: "special"
+        icon: "keyboard-mode-symbolic"
+    show_numbers:
+        action:
+            set_view: "numbers"
+        outline: "change-view"
+        label: "123"
+    show_letters:
+        action:
+            set_view: "base"
+        outline: "change-view"
+        label: "ABC"
+    show_letters_actions:
+        action:
+            set_view: "base"
+        outline: "change-view-2"
+        label: "ABC"
+    show_symbols:
+        action:
+            set_view: "symbols"
+        outline: "change-view"
+        label: "τ=\\"
+    show_actions:
+        action:
+            set_view: "actions"
+        outline: "change-view"
+        label: ">_"
+    .:
+        outline: "default"
+    space:
+        outline: "spaceline"
+        text: " "
+    Return:
+        outline: "special-3"
+        icon: "key-enter"
+        keysym: "Return"
+    F1:
+        outline: "action"
+        keysym: "F1"
+    F2:
+        outline: "action"
+        keysym: "F2"
+    F3:
+        outline: "action"
+        keysym: "F3"
+    F4:
+        outline: "action"
+        keysym: "F4"
+    F5:
+        outline: "action"
+        keysym: "F5"
+    F6:
+        outline: "action"
+        keysym: "F6"
+    F7:
+        outline: "action"
+        keysym: "F7"
+    F8:
+        outline: "action"
+        keysym: "F8"
+    F9:
+        outline: "action"
+        keysym: "F9"
+    F10:
+        outline: "action"
+        keysym: "F10"
+    F11:
+        outline: "action"
+        keysym: "F11"
+    F12:
+        outline: "action"
+        keysym: "F12"
+    Esc:
+        outline: "action"
+        keysym: "Escape"
+    Esc-small:
+        outline: "small-row"
+        keysym: "Escape"
+        label: "Esc"
+    Tab:
+        outline: "action"
+        keysym: "Tab"
+    Tab-small:
+        outline: "small-row"
+        keysym: "Tab"
+        label: "Tab"
+    Del:
+        outline: "action"
+        keysym: "Delete"
+    Insert:
+        outline: "action"
+        keysym: "Insert"
+    Menu:
+        outline: "action"
+        keysym: "Menu"
+    Pause:
+        outline: "action"
+        keysym: "Pause"
+    Break:
+        outline: "action"
+        keysym: "Break"
+    Home:
+        outline: "small-row"
+        keysym: "Home"
+    End:
+        outline: "small-row"
+        keysym: "End"
+    PageUp:
+        outline: "small-row"
+        keysym: "Page_Up"
+        label: "PgUp"
+    PageDown:
+        outline: "small-row"
+        keysym: "Page_Down"
+        label: "PgDn"
+    "↑":
+        outline: "small-row"
+        keysym: "Up"
+    "↓":
+        outline: "small-row"
+        keysym: "Down"
+    "←":
+        outline: "small-row"
+        keysym: "Left"
+    "→":
+        outline: "small-row"
+        keysym: "Right"
+    Up:
+        label: "↑"
+        outline: "action"
+        keysym: "Up"
+    Left:
+        label: "←"
+        outline: "action"
+        keysym: "Left"
+    Down:
+        label: "↓"
+        outline: "action"
+        keysym: "Down"
+    Right:
+        label: "→"
+        outline: "action"
+        keysym: "Right"
+    Ctrl:
+        modifier: "Control"
+        outline: "small-row"
+        label: "Ctrl"
+    Alt:
+        modifier: "Alt"
+        outline: "small-row"
+        label: "Alt"
+    Shift:
+        modifier: "Shift"
+        outline: "small-row"
+        label: "Shift"
+    "\\":
+        outline: "default"
+    _:
+        outline: "default"
+    # The space bar of the right half, and the longer one of its number and
+    # symbol views.
+    space-2:
+        outline: "spaceline-2"
+        text: " "
+    space-3:
+        outline: "spaceline-3"
+        text: " "
+    # The strip left of the first key of each row: unseen, and does what the key
+    # beside it does, as a tap there does in the normal layout.
+    "edge-q":
+        outline: "edge"
+        text: "q"
+        label: ""
+    "edge-Q":
+        outline: "edge"
+        text: "Q"
+        label: ""
+    "edge-1":
+        outline: "edge"
+        text: "1"
+        label: ""
+    "edge-~":
+        outline: "edge"
+        text: "~"
+        label: ""
+    "edge-a":
+        outline: "edge-2"
+        text: "a"
+        label: ""
+    "edge-A":
+        outline: "edge-2"
+        text: "A"
+        label: ""
+    "edge-*":
+        outline: "edge-2"
+        text: "*"
+        label: ""
+    "edge-©":
+        outline: "edge-2"
+        text: "©"
+        label: ""
+    "edge-Esc":
+        outline: "edge-top"
+        keysym: "Escape"
+        label: ""
+    "edge-Esc-2":
+        outline: "edge"
+        keysym: "Escape"
+        label: ""
+    "edge-F1":
+        outline: "edge"
+        keysym: "F1"
+        label: ""
+    "edge-F7":
+        outline: "edge"
+        keysym: "F7"
+        label: ""
+    "edge-shift":
+        outline: "edge"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        label: ""
+    "edge-123":
+        outline: "edge"
+        action:
+            set_view: "numbers"
+        label: ""
+    "edge-symbols":
+        outline: "edge"
+        action:
+            set_view: "symbols"
+        label: ""
+    "edge-ABC":
+        outline: "edge"
+        action:
+            set_view: "base"
+        label: ""
+    # The blank in the middle. Without a key there Squeekboard gives a tap to the
+    # key on its left. A blank only goes to the view it is in, so nothing is
+    # typed; with Shift on it goes back to the small letters.
+    gap:
+        outline: "gap"
+        action:
+            set_view: "base"
+        label: ""
+    gap-low:
+        outline: "gap-low"
+        action:
+            set_view: "base"
+        label: ""
+    gap-top:
+        outline: "gap-top"
+        action:
+            set_view: "base"
+        label: ""
+    gap-numbers:
+        outline: "gap"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-2-numbers:
+        outline: "gap-2"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-low-numbers:
+        outline: "gap-low"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-top-numbers:
+        outline: "gap-top"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-symbols:
+        outline: "gap"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-2-symbols:
+        outline: "gap-2"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-low-symbols:
+        outline: "gap-low"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-top-symbols:
+        outline: "gap-top"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-3-actions:
+        outline: "gap-3"
+        action:
+            set_view: "actions"
+        label: ""
+    gap-top-actions:
+        outline: "gap-top"
+        action:
+            set_view: "actions"
+        label: ""

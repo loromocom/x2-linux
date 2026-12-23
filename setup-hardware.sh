@@ -1045,11 +1045,13 @@ OSK_MM = 45.0         # height of the on-screen keyboard (measured 2026-12-16:
                       # 42.5 mm) and a little more. A showing panel lies
                       # under the keyboard and adds PANEL_MM; a hidden one
                       # adds nothing.
-OSK_SIDE_MM = (25.0, 16.0)   # empty space left and right of the on-screen
-                      # keyboard's keys, in landscape and in portrait (measured
-                      # 2026-12-16: 30 mm and 19.5 mm at the widest row): with
-                      # the keyboard showing, a bottom-edge swipe counts only
-                      # if it starts this close to the left or right edge
+OSK_SIDE_MM = ((13.0, 13.0), (14.0, 9.0))   # empty space left and right of the
+                      # on-screen keyboard's keys, in landscape and in portrait
+                      # (30 mm and 19.5 mm at the widest row of the normal
+                      # layout; the split ones of 2026-12-23 leave 15 mm in
+                      # landscape, 14 left and 10 right in portrait): with the
+                      # keyboard showing, a bottom-edge swipe counts only if it
+                      # starts this close to the left or right edge
 PANEL_MM = 8.5        # the panel: a hold that begins this close to the bottom
                       # edge is always a right-click, whatever app is in front
                       # (not while the panel is hidden)
@@ -1897,16 +1899,16 @@ class Touch:
                 # them, the panel then takes the keyboard away and the
                 # switcher opens over the gap.
                 width = self.axes[0][2] + self.axes[1][2] - self.start[2]
-                side = min(self.start[0], width - self.start[0])
-                corner = OSK_SIDE_MM[self.rot in ("90", "270")]
+                left, right = OSK_SIDE_MM[self.rot in ("90", "270")]
+                corner = self.start[0] <= left or width - self.start[0] <= right
                 keyboard = osk_visible()
-                if keyboard and side <= corner:
+                if keyboard and corner:
                     # Put the keyboard away first: left to itself it goes
                     # only when the panel takes the focus, and keeps its part
                     # of the screen reserved, so the switcher showed a gap.
                     osk_hide()
                     time.sleep(0.2)
-                if keyboard and side > corner:
+                if keyboard and not corner:
                     log("touch: swipe up from the bottom edge: over the on-screen keyboard, ignored")
                 elif panel_reveal():
                     log("touch: swipe up from the bottom edge: panel shown")
