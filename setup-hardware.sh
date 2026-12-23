@@ -109,6 +109,8 @@ if [ "$1" = check ]; then
         [ -r "$f" ] && cg="$cg $(basename "$(dirname "$f")"):$(sed -n 's/^frozen //p' "$f")"
     done
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) resume-check procs:$procs frozen:$cg" >> /var/log/x2-sleep.log
+    # The backlight, now that a dimmed screen is lit again (x2-awake-log).
+    [ -x /usr/local/sbin/x2-awake-log ] && /usr/local/sbin/x2-awake-log light
     exit 0
 fi
 # Counters of the devices that may wake the tablet (used further down).
@@ -379,17 +381,25 @@ sudo tee /usr/local/sbin/x2-awake-log >/dev/null <<'X2AWAKE'
 #   awake      length, battery used, average current, how busy the CPUs were
 #              and how deep they slept (wfi = clock stopped, core = core
 #              powered down, rail = its supply off too, cluster = all cores
-#              and their shared part down)
+#              and their shared part down); then the screen (23 Dec 2026):
+#              backlight=<after the wake>><at the sleep>, as set, out of
+#              1600; vnc and nightlight: running at the sleep or not
 #   awake-cpu  programs by CPU time, as a share of one core
 #   awake-wake programs by how often they were put on a CPU, per second
 #   awake-irq  hardware interrupts per second
-# It runs only at those two moments, so it costs nothing in between. A
+# "light" (from the sleep hook's check, 8 s after a wake) reads the backlight
+# once more for the first of its two values: LXQt dims an idle screen to 16,
+# and right after the wake it is often still dimmed. What happens to it in
+# between is not seen, and a sleep that began with the tablet idle ends in 16.
+# It runs only at these moments, so it costs nothing in between. A
 # program that ended before the report is not counted; "listed" in the
 # awake line shows how much of the busy time the still-running ones explain.
 B=/sys/class/power_supply/sbs-12-000b
 S=${X2_AWAKE_STATE:-/run/x2-awake.snap}
 L=${X2_AWAKE_LOG:-/var/log/x2-sleep.log}
+light() { cat /sys/class/backlight/*/brightness 2>/dev/null | sed -n '1s/^/L /p'; }
 snap() {
+    light
     echo "T $(date +%s) $(cat $B/charge_now 2>/dev/null) $(cat $B/status 2>/dev/null)"
     sed -n 's/^cpu  */C /p' /proc/stat
     for d in /sys/devices/system/cpu/cpu[0-9]*/cpuidle/state*; do
@@ -410,10 +420,13 @@ snap() {
 }
 case "$1" in
 snap) snap > "$S.new" 2>/dev/null && mv "$S.new" "$S" ;;
+light) [ -r "$S" ] && light >> "$S" ;;
 report)
     [ -r "$S" ] || exit 0
     snap > "$S.now" 2>/dev/null
-    awk -v ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    vnc=off; pgrep -x wayvnc >/dev/null 2>&1 && vnc=on
+    night=off; pgrep -x x2-nightlight >/dev/null 2>&1 && night=on
+    awk -v ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -v screen="vnc=$vnc nightlight=$night" '
         function top(arr, div, unit, fmt,    out, k, best, i) {
             out = ""
             for (i = 0; i < 8; i++) { best = ""
@@ -427,6 +440,7 @@ report)
         }
         FNR == 1 { file++ }
         $1 == "T" { t[file] = $2; ch[file] = $3; st[file] = $4 }
+        $1 == "L" { bl[file] = $2 }
         $1 == "C" { tot = 0; for (i = 2; i <= NF; i++) tot += $i; ct[file] = tot; ci[file] = $5 + $6 }
         $1 == "I" { if (file == 1) i0[$2] += $3; else i1[$2] += $3 }
         $1 == "Q" { if (file == 1) q0[$2] = $3; else if ($2 in q0) q[$2] = $3 - q0[$2] }
@@ -444,8 +458,9 @@ report)
                 g[n] += (i1[k] - i0[k]) / 1e6 }
             split("wfi core rail cluster", ord, " ")
             for (i = 1; i <= 4; i++) if (ord[i] in g) idle = idle sprintf(" %s=%.0f%%", ord[i], 100 * g[ord[i]] / (all / 100))
+            if ((1 in bl) && (2 in bl)) screen = "backlight=" bl[1] ">" bl[2] " " screen
             listed = 0; for (k in cpu) listed += cpu[k]
-            printf "%s awake secs=%d charge_used_uAh=%d avg_mA=%.0f status=%s>%s busy=%.1f%% listed=%.0f%% idle:%s\n", ts, secs, used_uah, used_uah * 3.6 / secs, st[1], st[2], 100 * busy / all, (busy > 0 ? 100 * (listed / 1e7) / busy : 0), idle
+            printf "%s awake secs=%d charge_used_uAh=%d avg_mA=%.0f status=%s>%s busy=%.1f%% listed=%.0f%% idle:%s %s\n", ts, secs, used_uah, used_uah * 3.6 / secs, st[1], st[2], 100 * busy / all, (busy > 0 ? 100 * (listed / 1e7) / busy : 0), idle, screen
             printf "%s awake-cpu%s\n", ts, top(cpu, secs * 1e7, "%", "%.1f")
             printf "%s awake-wake%s\n", ts, top(wk, secs, "/s", "%.1f")
             printf "%s awake-irq%s\n", ts, top(q, secs, "/s", "%.1f")
