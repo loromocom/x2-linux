@@ -574,6 +574,10 @@ def night_note():
 #   ("password", id, title, note, heading, body, check, save)
 #        a button that asks for a new password, twice. check(first, second)
 #        and save(password) give "" or what is wrong
+#   ("group", "", title)                      no row: a heading in the window, and
+#        the rows after it stand under it. A tab's first rows need none (the
+#        tab's name is their heading). What belongs to one thing is in one
+#        place: sleep under Power, screen sharing under its own heading.
 
 def rows():
     lower, upper = cap_range()
@@ -583,11 +587,13 @@ def rows():
              lambda: "%d of %d" % (brightness(), brightness_top()), brightness, set_brightness, brightness_top),
             ("switch", "sun", "Sun mode", "Full brightness now, and the keys reach it, until logout. Full draws a third more than the limit",
              sun, lambda on: call("x2-brightness", "sun", word(on))),
+            ("group", "", "Night light"),
             ("switch", "night", "Night light", night_note, night_on, set_night),
             ("slider", "night-dim", "Dim", lambda: "%d%%" % night_read()["dim"],
              lambda: night_read()["dim"], lambda v: night_write(dim=int(round(v))), lambda: 80),
             ("slider", "night-warmth", "Warmth", lambda: "%d%%" % night_read()["warmth"],
              lambda: night_read()["warmth"], lambda v: night_write(warmth=int(round(v))), lambda: 100),
+            ("group", "", "Display"),
             ("switch", "refresh", "60 Hz refresh", "Smoother; 40 Hz saves a little. Back to 40 Hz at login",
              fast_refresh, set_fast_refresh),
             ("switch", "rotation", "Rotation lock", "Without the keyboard the screen stays as it is",
@@ -595,28 +601,35 @@ def rows():
             ("switch", "dark", "Dark look", "Windows, menus and programs dark or light. Qt programs follow at their next start",
              lambda: out("x2-appearance").strip() != "light",
              lambda on: call("x2-appearance", "dark" if on else "light")),
-            ("button", "idle", "Idle times", "Screen off, sleep and dimming when idle", "Open",
-             lambda: spawn("lxqt-config-powermanagement")),
         ]),
         ("Power", [
             ("info", "battery", "Battery", battery_text),
             ("switch", "charge", "Charge limit %d to %d%%" % (lower, upper), cap_note,
              capped, lambda on: root("charge-cap", word(on))),
-            ("switch", "awake", "No idle sleep for an hour", awake_text, lambda: awake_left() > 0, set_awake),
-            ("switch", "resleep", "Sleep again after a wake nobody answers",
-             "On battery, about 20 seconds after a wake with nothing touched or typed",
-             lambda: lockflag("resleep"), lambda on: call("x2-lock", "resleep", word(on))),
-            ("switch", "cover-sleep", "Keyboard unpowered while asleep", "A key press then cannot wake the tablet",
-             lambda: os.path.exists("/etc/x2-cover-off-in-sleep"), lambda on: root("cover-sleep", word(on))),
-            ("switch", "bt-sleep", "Bluetooth off while asleep", "Switched on again at the wake",
-             lambda: os.path.exists("/etc/x2-bt-off-in-sleep"), lambda on: root("bt-sleep", word(on))),
+            ("group", "", "Sleep"),
             ("button", "sleep", "Sleep", "", "Sleep now", lambda: spawn("systemctl", "suspend")),
             ("button", "hibernate", "Hibernate",
              "Saves the session to disk and powers off: no battery used. Waking is a full start with the disk passphrase",
              "Hibernate now", hibernate),
+            ("switch", "awake", "No idle sleep for an hour", awake_text, lambda: awake_left() > 0, set_awake),
+            ("button", "idle", "Idle times", "Screen off, sleep and dimming when idle", "Open",
+             lambda: spawn("lxqt-config-powermanagement")),
+            ("switch", "resleep", "Sleep again after a wake nobody answers",
+             "On battery, about 20 seconds after a wake with nothing touched or typed",
+             lambda: lockflag("resleep"), lambda on: call("x2-lock", "resleep", word(on))),
+            ("group", "", "While asleep"),
+            ("switch", "cover-sleep", "Keyboard unpowered while asleep", "A key press then cannot wake the tablet",
+             lambda: os.path.exists("/etc/x2-cover-off-in-sleep"), lambda on: root("cover-sleep", word(on))),
+            ("switch", "bt-sleep", "Bluetooth off while asleep", "Switched on again at the wake",
+             lambda: os.path.exists("/etc/x2-bt-off-in-sleep"), lambda on: root("bt-sleep", word(on))),
+            ("group", "", "Past sleeps"),
+            ("info", "last-wake", "Last wake", lambda: sleep_log()[1] or "None in the log"),
+            ("sleeps", "sleeps", "Sleeps and what each drew",
+             "10 minutes or more, on battery, newest first. A full battery holds 3325 mAh"),
         ]),
         ("Lock", [
             ("button", "lock", "Lock the screen", "", "Lock now", lambda: spawn("x2-lock")),
+            ("group", "", "Unlocking"),
             ("switch", "fingerprint", "Unlock by fingerprint", "",
              lambda: lockflag("fingerprint"), lambda on: call("x2-lock", "fingerprint", word(on))),
             ("switch", "fp-wake", "One touch wakes and unlocks", "The reader stays ready while the tablet sleeps",
@@ -631,8 +644,10 @@ def rows():
             ("info", "pen", "Pen", pen_text),
             ("switch", "mic", "Microphone", "Off: no program can record, and it stays off over restarts",
              lambda: not os.path.exists(MICRULE), set_mic),
+            ("group", "", "Wi-Fi"),
             ("switch", "wifi", "Wi-Fi", "", wifi_on, lambda on: call("nmcli", "radio", "wifi", word(on))),
             ("wifi", "wifi-list", "Wi-Fi networks", ""),
+            ("group", "", "Bluetooth"),
             ("switch", "bluetooth", "Bluetooth", "", bt_on, lambda on: call("bluetoothctl", "power", word(on))),
             ("button", "bt-devices", "Bluetooth devices", "", "Open", lambda: spawn("x2-bluetooth")),
         ]),
@@ -642,6 +657,7 @@ def rows():
             ("switch", "sudoless", "Passwordless sudo for the setup account",
              "Makes the account \"agent\" root, with everything open to it. Switching it on asks for your password",
              lambda: os.path.exists(SUDOLESS), set_sudoless),
+            ("group", "", "Screen sharing"),
             ("switch", "vnc", "Screen sharing (VNC)", vnc_note, vnc_on, set_vnc),
             ("switch", "vnc-network", "Share on this network", share_here_note,
              lambda: shared_on(network_here()), share_here),
@@ -655,12 +671,11 @@ def rows():
         ]),
         ("Help", [
             ("info", "system", "System", system_text),
-            ("info", "last-wake", "Last wake", lambda: sleep_log()[1] or "None in the log"),
-            ("sleeps", "sleeps", "Sleeps and what each drew",
-             "10 minutes or more, on battery, newest first. A full battery holds 3325 mAh"),
+            ("group", "", "Restart"),
             ("button", "gestures", "Touch gestures", "If title bars or swipes stop answering to touch", "Restart",
              lambda: root("restart", "gestures")),
             ("button", "osk", "On-screen keyboard", "", "Restart", restart_osk),
+            ("group", "", "Logs"),
             ("button", "sleep-log", "Sleep log", SLEEPLOG, "Open", lambda: terminal("less +G " + SLEEPLOG)),
             ("button", "lock-log", "Lock log", "", "Open",
              lambda: terminal("less +G '%s/x2-lock.log'" % CACHE)),
@@ -668,16 +683,32 @@ def rows():
     ]
 
 
-# The window shows one group at a time, picked from a row of tabs that carry
-# the groups' names (kept to one word for that); the picture for each tab.
+# The window shows one tab at a time, picked from a row of tabs that carry
+# their names (kept to one word for that); the picture for each tab.
+# Names that both icon themes in use have as line drawings (breeze, and Adwaita
+# behind it): for one that breeze lacks, GTK took its coloured picture.
 TABS = {
-    "Screen": "video-display-symbolic",
-    "Power": "battery-symbolic",
+    "Screen": "computer-symbolic",
+    "Power": "battery-full-symbolic",
     "Lock": "system-lock-screen-symbolic",
     "Devices": "network-wireless-symbolic",       # keyboard, pen, radios
     "Setup": "utilities-terminal-symbolic",       # getting in from another computer
-    "Help": "dialog-information-symbolic",        # troubleshooting
+    "Help": "help-about-symbolic",                # troubleshooting
 }
+
+# The tabs' names in the size of the rows' text (libadwaita draws them at
+# three quarters of it) under pictures a little larger, and the first group as far below the tabs as the
+# tabs are below the title bar (the page's own margin there is 24).
+CSS = """
+viewswitcher.narrow button.toggle > stack > box.narrow {
+    font-size: 1rem;
+    padding-top: 9px;
+    padding-bottom: 8px;
+    border-spacing: 5px;
+}
+viewswitcher.narrow button.toggle image { -gtk-icon-size: 20px; }
+preferencespage > scrolledwindow > viewport > clamp > box { margin-top: 12px; }
+"""
 
 
 def text(value):
@@ -711,7 +742,7 @@ def window():
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, GLib, Gtk
+    from gi.repository import Adw, Gdk, GLib, Gtk
 
     esc = GLib.markup_escape_text
     updaters = []           # each brings one row up to date
@@ -1104,6 +1135,10 @@ def window():
         settings = Gtk.Settings.get_default()
         if settings:
             settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
+        look = Gtk.CssProvider()
+        look.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), look,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         win = Adw.ApplicationWindow(application=app, title="Tablet settings")
         win.set_default_size(680, 760)
         # One tab for each group, in a row of their own under the title bar
@@ -1112,21 +1147,25 @@ def window():
         stack = Adw.ViewStack(vexpand=True)
         for name, items in rows():
             page = Adw.PreferencesPage()
-            group = Adw.PreferencesGroup()
+            group = None
             for row in items:
                 kind, args = row[0], row[2:]
+                if kind == "group" or group is None:    # a heading, or a tab's first rows
+                    group = Adw.PreferencesGroup(title=row[2] if kind == "group" else "")
+                    page.add(group)
+                    if kind == "group":
+                        continue
                 if kind == "password":
                     add_password(group, row[1], *args)
                     continue
                 {"switch": add_switch, "slider": add_slider, "button": add_button,
                  "info": add_info, "sleeps": add_sleeps, "wifi": add_wifi}[kind](group, *args)
-            page.add(group)
             stack.add_titled_with_icon(page, name.lower(), name, TABS.get(name, "preferences-system-symbolic"))
         wanted = os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else "")
         if wanted and stack.get_child_by_name(wanted):
             stack.set_visible_child_name(wanted)
         tabs = Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.NARROW,
-                                halign=Gtk.Align.CENTER, margin_top=4, margin_bottom=4)
+                                halign=Gtk.Align.CENTER, margin_top=10, margin_bottom=0)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(Adw.HeaderBar())
         box.append(tabs)
@@ -1153,9 +1192,12 @@ def main():
         for name, items in table:
             print(name)
             for row in items:
+                if row[0] == "group":
+                    print("  [%s]" % row[2])
+                    continue
                 print("  %-12s %s" % (row[1], describe(row)))
     elif args[0] == "do" and len(args) == 2:
-        for row in (r for _, items in table for r in items):
+        for row in (r for _, items in table for r in items if r[0] != "group"):
             if row[1] != args[1]:
                 continue
             if row[0] == "switch":
