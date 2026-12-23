@@ -1,0 +1,78 @@
+#!/bin/sh
+# x2-vnc-networks: on which networks screen sharing (x2-vnc) can be reached.
+# Over Tailscale always; on a Wi-Fi or cable network only if the owner has
+# marked it: "Share on this network" in Tablet settings, tab Setup. Runs as root.
+#
+#   x2-vnc-networks mark UUID      mark a network the tablet is on now
+#   x2-vnc-networks unmark UUID    take the mark away
+#   x2-vnc-networks sync           bring the firewall in line, for example
+#                                  after "systemctl reload nftables"
+#   x2-vnc-networks event IFACE ACTION    for NetworkManager, through
+#                                  /etc/NetworkManager/dispatcher.d/50-x2-vnc
+#
+# Marked networks are kept in /etc/x2-vnc-networks, one connection UUID of
+# NetworkManager's a line. The firewall (/etc/nftables.d/60_x2_vnc.nft) has a
+# set of interface names from which it lets port 5900 in. It is empty at every
+# start, and each run of this program writes it anew, in one step: the
+# interfaces that are on a marked network now. Whatever goes wrong, a network
+# is left closed and not open.
+#
+# Installed as /usr/local/sbin/x2-vnc-networks by vnc/install-vnc.sh.
+# Tests: vnc/test_x2_vnc_networks.py
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+MARKS=/etc/x2-vnc-networks
+LOCK=/run/x2-vnc-networks.lock
+
+die() { echo "x2-vnc-networks: $*" >&2; exit 1; }
+marked() { [ -n "$1" ] && grep -qsxF -e "$1" $MARKS; }
+
+# "UUID interface" of each Wi-Fi or cable network in use or on its way up.
+in_use() {
+    nmcli -t -f UUID,TYPE,DEVICE,STATE connection show --active 2>/dev/null | while IFS=: read -r uuid type dev state; do
+        case $type in 802-11-wireless|802-3-ethernet) ;; *) continue ;; esac
+        case $state in activated|activating) echo "$uuid $dev" ;; esac
+    done
+}
+
+# Write the set. With an interface and a UUID: take that interface to be on
+# that network, whatever NetworkManager's list says; no UUID: on none.
+apply() {
+    open=$({
+        in_use | while read -r uuid dev; do
+            [ "$dev" != "$1" ] && marked "$uuid" && echo "$dev"
+        done
+        marked "$2" && echo "$1"
+    } | grep -xE '[A-Za-z0-9_.-]{1,15}' | sort -u | sed 's/.*/"&"/' | paste -sd, -)
+    {
+        echo "flush set inet filter x2_vnc_networks"
+        [ -z "$open" ] || echo "add element inet filter x2_vnc_networks { $open }"
+    } | nft -f - || die "the firewall did not take it (is /etc/nftables.d/60_x2_vnc.nft loaded?)"
+}
+
+# One at a time: the switch and NetworkManager may call together.
+exec 9>$LOCK
+flock 9
+
+case $1 in
+    mark)
+        case $2 in *[!0-9a-f-]*) die "not a network" ;; esac
+        [ "${#2}" = 36 ] && in_use | cut -d' ' -f1 | grep -qxF -e "$2" || die "not a network the tablet is on now"
+        marked "$2" || echo "$2" >> $MARKS || die "could not write $MARKS"
+        apply "" "" ;;
+    unmark)
+        if marked "$2"; then
+            grep -vxF -e "$2" $MARKS > $MARKS.new
+            mv $MARKS.new $MARKS || die "could not write $MARKS"
+        fi
+        apply "" "" ;;
+    sync) apply "" "" ;;
+    event)
+        [ -n "$2" ] && [ "$2" != none ] || exit 0
+        case $3 in
+            pre-up|up) apply "$2" "$CONNECTION_UUID" ;;
+            pre-down) apply "$2" "" ;;
+            down) apply "" "" ;;      # the next network may be on its way up already
+        esac ;;
+    *) echo "usage: x2-vnc-networks mark|unmark UUID, or: sync, or: event IFACE ACTION" >&2; exit 2 ;;
+esac

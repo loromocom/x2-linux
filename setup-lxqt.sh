@@ -1620,7 +1620,8 @@ if [ "${X2_LOOK:-1}" != 0 ]; then
 fi
 
 echo "== 8l. share the screen over VNC (skip with X2_VNC=0); viewers for text and Markdown"
-# x2-vnc shares the screen on the local network and the tailnet, encrypted and
+# x2-vnc shares the screen on the tailnet and on the networks marked in Tablet
+# settings ("Share on this network"), encrypted and
 # with a password the owner sets. Off until "x2-vnc on"; from then on it starts
 # at every login. The off switch is in vnc/install-vnc.sh.
 if [ "${X2_VNC:-1}" != 0 ]; then

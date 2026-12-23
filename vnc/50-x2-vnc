@@ -1,0 +1,6 @@
+#!/bin/sh
+# NetworkManager runs this when a network comes or goes. Opens and closes screen
+# sharing (x2-vnc) there: see /usr/local/sbin/x2-vnc-networks. Installed by
+# vnc/install-vnc.sh, with links in pre-up.d and pre-down.d: for those two
+# NetworkManager waits, so a network is open or closed before it is in use.
+exec /usr/local/sbin/x2-vnc-networks event "$1" "$2"

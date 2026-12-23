@@ -1,6 +1,6 @@
 #!/bin/sh
 # x2-vnc: share this desktop over VNC, to see and control the tablet from
-# another computer on the same network or on the tailnet.
+# another computer on the tailnet, or on a network the owner has marked.
 #
 #   x2-vnc on          share now and at every login; the first time it asks for
 #                      a password to set
@@ -15,12 +15,13 @@
 #
 # On the other computer: TigerVNC, one of the addresses, port 5900.
 #
-# It listens on every network the tablet is on, a foreign Wi-Fi included, so
-# login and encryption are both required (RSA-AES; TigerVNC has it). macOS's
+# It can be reached over Tailscale, and on the Wi-Fi and cable networks marked
+# with "Share on this network" in Tablet settings, tab Setup. The server itself
+# listens everywhere; the firewall keeps the other networks out
+# (/etc/nftables.d/60_x2_vnc.nft, see x2-vnc-networks). Login and encryption
+# are both required all the same (RSA-AES; TigerVNC has it). macOS's
 # own viewer does not work with that: it would need "relax_encryption", which
 # leaves picture and keys readable on the network.
-# The firewall lets port 5900 in from Wi-Fi, cable and Tailscale
-# (/etc/nftables.d/60_x2_vnc.nft, from vnc/install-vnc.sh).
 # "Tablet settings", tab Setup, has the switch and the password too.
 # The password is this program's own, in ~/.config/x2-vnc/config (mode 600).
 #
@@ -81,10 +82,20 @@ serve() {
 
 is_on() { systemctl --user -q is-active x2-vnc.service; }
 
+# Can others connect at this interface's address? (The marks: x2-vnc-networks.)
+shared() {
+    [ "$1" = tailscale0 ] && return 0
+    uuid=$(nmcli -g GENERAL.CON-UUID device show "$1" 2>/dev/null) || return 1
+    [ -n "$uuid" ] && grep -qsxF -e "$uuid" /etc/x2-vnc-networks
+}
+
 status() {
     if ! is_on; then echo "Screen sharing is off."; return; fi
     echo "Screen sharing is on, now and at every login. User: $(id -un), port 5900, at:"
-    ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print "  " $4 "   (" $2 ")" }'
+    ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print $4, $2 }' | while read -r addr dev; do
+        if shared "$dev"; then echo "  $addr   ($dev)"
+        else echo "  $addr   ($dev; not shared on this network: Tablet settings, tab Setup)"; fi
+    done
 }
 
 turn_on() {

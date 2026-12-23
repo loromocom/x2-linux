@@ -41,6 +41,7 @@ MICRULE = "/etc/udev/rules.d/72-x2-mic-off.rules"
 NIGHT_CONF = os.path.join(CONFIG, "x2-nightlight.conf")
 NIGHT_STATUS = os.path.join(RUN, "x2-nightlight.status")
 VNC_CONF = os.path.join(CONFIG, "x2-vnc", "config")
+VNC_NETWORKS = "/etc/x2-vnc-networks"       # those screen sharing is open on, by UUID; see x2-vnc-networks
 CAPOFF = "/run/x2-charge-cap.off"
 CAPSTATE = "/run/x2-charge-cap.state"       # who holds the limit: ec, watcher, failed; see x2-charge-cap
 DEVNULL = subprocess.DEVNULL
@@ -164,12 +165,52 @@ def vnc_small_note():
     return "Faster and softer on the other computer, until logout; this screen stays sharp. Switch off before rotating"
 
 
+def networks():
+    """[(UUID, name, interface)] of the Wi-Fi and cable networks in use."""
+    found = []
+    for line in out("nmcli", "-t", "-f", "UUID,TYPE,DEVICE,NAME", "connection", "show", "--active").splitlines():
+        uuid, kind, dev, name = (line.split(":", 3) + ["", "", ""])[:4]
+        if kind in ("802-11-wireless", "802-3-ethernet"):
+            found.append((uuid, re.sub(r"\\(.)", r"\1", name), dev))
+    return found
+
+
+def network_here():
+    """The one of them that the tablet's traffic goes through; None without a network."""
+    found = networks()
+    through = re.search(r"^default .*?\bdev (\S+)", out("ip", "-4", "route", "show", "default"), re.M)
+    return next((n for n in found if through and n[2] == through[1]), found[0] if found else None)
+
+
+def shared_on(network):
+    return network is not None and network[0] in read(VNC_NETWORKS).split("\n")
+
+
+def share_here(on):
+    here = network_here()
+    if here:
+        root("share-network", word(on), here[0])
+
+
+def share_here_note():
+    here = network_here()
+    if not here:
+        return "Not on a Wi-Fi or cable network now. Over Tailscale it works anywhere"
+    if shared_on(here):
+        return "Computers on \"%s\" can connect, with the password. Remembered for this network" % here[1]
+    return "Off: only over Tailscale, not from \"%s\"" % here[1]
+
+
 def vnc_note():
     if not vnc_on():
         return "See and control this tablet from another computer (TigerVNC). Stays on over restarts"
     found = re.findall(r"^\d+: (\S+)\s+inet ([\d.]+)", out("ip", "-4", "-o", "addr", "show", "scope", "global"), re.M)
-    where = ", ".join("%s (%s)" % (ip, {"tailscale0": "Tailscale", "wlan0": "Wi-Fi"}.get(dev, dev)) for dev, ip in found)
-    return "User %s, port 5900, at %s" % (os.environ.get("USER") or out("id", "-un").strip(), where or "no network")
+    reached = {"tailscale0"} | {n[2] for n in networks() if shared_on(n)}
+    where = ", ".join("%s (%s)" % (ip, {"tailscale0": "Tailscale", "wlan0": "Wi-Fi"}.get(dev, dev))
+                      for dev, ip in found if dev in reached)
+    if not where:
+        return "On, but neither Tailscale nor a network it is shared on"
+    return "User %s, port 5900, at %s" % (os.environ.get("USER") or out("id", "-un").strip(), where)
 
 
 def password_fault(first, second):
@@ -602,6 +643,8 @@ def rows():
              "Makes the account \"agent\" root, with everything open to it. Switching it on asks for your password",
              lambda: os.path.exists(SUDOLESS), set_sudoless),
             ("switch", "vnc", "Screen sharing (VNC)", vnc_note, vnc_on, set_vnc),
+            ("switch", "vnc-network", "Share on this network", share_here_note,
+             lambda: shared_on(network_here()), share_here),
             ("switch", "vnc-small", "Share at 720p", vnc_small_note, vnc_small,
              lambda on: vnc("small" if on else "full") if vnc_on() else None),
             ("password", "vnc-password", "Screen sharing password",

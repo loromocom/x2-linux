@@ -1,8 +1,12 @@
-# vnc/install-vnc.sh: screen sharing (x2-vnc), from Wi-Fi, cable and Tailscale.
+# vnc/install-vnc.sh: screen sharing (x2-vnc), over Tailscale and from the
+# networks the owner has marked. The set holds the interfaces that are on such
+# a network now; x2-vnc-networks fills it, and it starts empty.
 table inet filter {
+	set x2_vnc_networks {
+		type ifname
+	}
 	chain input {
-		iifname "wlan*" tcp dport 5900 accept comment "x2: VNC over Wi-Fi"
-		iifname "eth*" tcp dport 5900 accept comment "x2: VNC over cable"
+		iifname @x2_vnc_networks tcp dport 5900 accept comment "x2: VNC on marked networks"
 		iifname "tailscale0" tcp dport 5900 accept comment "x2: VNC over Tailscale"
 	}
 }

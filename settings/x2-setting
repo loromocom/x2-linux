@@ -2,7 +2,8 @@
 # x2-setting: the few system switches that the settings menu (x2-settings)
 # flips as root. Installed as /usr/local/sbin/x2-setting by setup-lxqt.sh,
 # with /etc/sudoers.d/50-x2-setting letting the tablet's user run this one
-# program, and nothing else, without a password. It takes fixed words only.
+# program, and nothing else, without a password. It takes fixed words only,
+# and for share-network a network's UUID, which x2-vnc-networks checks.
 #   x2-setting cover-sleep on|off   keyboard cover unpowered while asleep
 #   x2-setting bt-sleep on|off      Bluetooth off while asleep
 #   x2-setting charge-cap on|off    battery charge limit (off: charge to 100%
@@ -19,6 +20,8 @@
 #                                   owner's, at the tablet
 #   x2-setting ssh on|off           remote access (the SSH service). Off also
 #                                   ends the remote logins that are open
+#   x2-setting share-network on|off UUID   screen sharing on this network: see
+#                                   x2-vnc-networks
 #   x2-setting hibernate            save memory to /swapfile and power off, after
 #                                   checking that the boot image knows where the
 #                                   file is (setup-hardware.sh, step 17)
@@ -108,9 +111,11 @@ case "$1 $2" in
     "restart gestures") exec systemctl restart x2-gestures.service ;;
     "ssh on")           ssh_switch on ;;
     "ssh off")          ssh_switch off ;;
+    "share-network on")  exec /usr/local/sbin/x2-vnc-networks mark "$3" ;;
+    "share-network off") exec /usr/local/sbin/x2-vnc-networks unmark "$3" ;;
     "mic on")           mic on ;;
     "mic off")          mic off ;;
     "sudoless off")     exec /usr/local/sbin/x2-sudoless off ;;
     "hibernate ")       hibernate ;;
-    *) echo "usage: x2-setting cover-sleep|bt-sleep|charge-cap|mic|ssh on|off, or: restart gestures, or: sudoless off, or: hibernate" >&2; exit 2 ;;
+    *) echo "usage: x2-setting cover-sleep|bt-sleep|charge-cap|mic|ssh on|off, or: share-network on|off UUID, or: restart gestures, or: sudoless off, or: hibernate" >&2; exit 2 ;;
 esac
