@@ -1,0 +1,22 @@
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -630,6 +630,19 @@
+ 	struct wlr_virtual_pointer_v1 *pointer = event->new_pointer;
+ 	struct wlr_input_device *device = &pointer->pointer.base;
+ 
++	/*
++	 * x2: note the output's name in the pointer. After every change of the
++	 * output layout and every reconfigure all pointers are mapped again, by
++	 * this name. Without it a VNC viewer's pointer was no longer mapped to
++	 * the shared screen, and its movements were not turned with a rotated
++	 * screen. By name, so that an output that goes away leaves no pointer
++	 * to it behind. wlr_pointer_finish() frees it.
++	 */
++	if (event->suggested_output && !pointer->pointer.output_name) {
++		pointer->pointer.output_name =
++			xstrdup(event->suggested_output->name);
++	}
++
+ 	struct input *input = new_pointer(seat, device);
+ 	device->data = input;
+ 	seat_add_device(seat, input);

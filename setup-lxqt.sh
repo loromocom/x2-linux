@@ -258,7 +258,14 @@ set_orientation() { # normal | 90 | 180 | 270 (wlr-randr transform names)
         270)    m="0 1 0 -1 0 1";  r=270 ;;
         *) return 1 ;;
     esac
-    wlr-randr --output "$OUTPUT" --transform "$1" >/dev/null 2>&1
+    # "x2-vnc small" lays a virtual screen over the panel. It is turned with it, or
+    # part of it would stand out beside the panel: with the pointer left there,
+    # labwc opens every new window on that screen, in the wrong shape.
+    case "$1" in 90|270) small=720x1080 ;; *) small=1080x720 ;; esac
+    { wlr-randr | grep -q '^x2-vnc ' &&
+        wlr-randr --output "$OUTPUT" --transform "$1" --pos 0,0 \
+            --output x2-vnc --custom-mode $small --pos 0,0; } >/dev/null 2>&1 ||
+        wlr-randr --output "$OUTPUT" --transform "$1" >/dev/null 2>&1
     # For x2-gestures: which way up the screen is now.
     [ -n "$XDG_RUNTIME_DIR" ] && echo "$1" > "$XDG_RUNTIME_DIR/x2-orientation"
     if [ -w "$RC" ]; then
@@ -1574,7 +1581,8 @@ echo "== 8i. labwc's own build: touch fixes, night light (skip with X2_LABWC_FIX
 # Since 20 Dec 2026 it also carries wlroots 0.20.2 with a patch for the night
 # light (the display's colour matrix stands in for the missing gamma table)
 # and builds /usr/local/bin/x2-nightlight, which Tablet settings drives; see
-# the script's own comments.
+# the script's own comments. Since 23 Dec 2026 also with
+# labwc/virtual-pointer.patch: a VNC viewer's pointer turns with the screen.
 # Built once (about 640 MB of temporary packages, a minute or two);
 # X2_LABWC_FIX_REBUILD=1 builds it again. Takes effect at the next login.
 # Back to the packaged labwc: sudo rm /usr/local/bin/labwc

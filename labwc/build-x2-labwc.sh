@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds labwc 0.20.3 with three changes (the first: labwc/touch-cancel.patch,
+# Builds labwc 0.20.3 with four changes (the first: labwc/touch-cancel.patch,
 # a cancelled touch is taken off labwc's list of fingers, like a lifted one)
 # and installs the one program file as /usr/local/bin/labwc. The packaged /usr/bin/labwc
 # stays untouched. The session launcher (/usr/local/bin/startlxqt-labwc,
@@ -29,12 +29,20 @@
 # docs/superpowers/specs/2026-12-19-night-light-design.md. X2_NO_CTM=1 in
 # labwc's environment switches the matrix off without a rebuild.
 #
+# Fourth change (labwc/virtual-pointer.patch, 23 Dec 2026): the pointer of
+# someone who looks on over VNC (x2-vnc) stays tied to the shared screen. labwc
+# ties all pointers to their screens again at every change of the screens, by a
+# name that such a pointer did not have; on a turned screen it then moved in the
+# directions of the unturned one.
+#
 # Back to the packaged labwc:  sudo rm /usr/local/bin/labwc  (then log out
 # and in). After a labwc upgrade the launcher ignores this copy by itself;
 # the fix then needs a new look (is it upstream? does the patch still fit?).
 #
 # Usage: build-x2-labwc.sh            (run as the normal user; uses sudo)
 #   X2LABWC_KEEP_BUILD_DEPS=1  leave the build packages installed
+#   X2LABWC_NO_INSTALL=1       build only; the program is left in the work folder,
+#                              build/labwc, to be tried first
 set -eu
 VER=0.20.3
 SHA=1e70a5b74f149c5b47da76063dbdf967c44b2d7b6e94d3fdf65f70fc252f65c9
@@ -98,6 +106,7 @@ rm -rf "labwc-$VER" build nl
 tar xzf "labwc-$VER.tar.gz"
 patch -d "labwc-$VER" -p1 < "$HERE/touch-cancel.patch"
 patch -d "labwc-$VER" -p1 < "$HERE/touch-move.patch"
+patch -d "labwc-$VER" -p1 < "$HERE/virtual-pointer.patch"
 # wlroots with the colour matrix patch, as labwc's subproject.
 WLR="labwc-$VER/subprojects/wlroots"
 tar xzf "wlroots-$WLR_VER.tar.gz" -C "labwc-$VER/subprojects"
@@ -135,6 +144,7 @@ if [ "$want" != "$got" ]; then
     echo "built: $got" >&2; echo "packaged: $want" >&2
     echo "they differ: not installed" >&2; exit 1
 fi
+if [ "${X2LABWC_NO_INSTALL:-0}" = 1 ]; then echo "built, not installed: $WORK/build/labwc"; exit 0; fi
 # The night light's client, against the same protocol file.
 mkdir -p nl
 XML="$WLR/protocol/wlr-gamma-control-unstable-v1.xml"
