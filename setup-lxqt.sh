@@ -1515,17 +1515,20 @@ else
     echo "   skipped"
 fi
 
-echo "== 8h. panel fix: the menu of a window in a group's list (skip with X2_PANEL_FIX=0)"
+echo "== 8h. our own build of the panel, with fixes (skip with X2_PANEL_FIX=0)"
 # With grouping on (8g), a right-click on a window in a group's list showed a
 # menu that vanished at once; and a hidden panel (auto-hide) could not be
 # brought back by finger. panel/build-x2-panel.sh builds lxqt-panel with both
 # fixes (x2-gestures asks this build to show the panel) and installs it as /usr/local/bin/lxqt-panel, which the session finds
 # before the packaged /usr/bin/lxqt-panel. Built once (about 3.5 GB of
-# temporary packages); X2_PANEL_FIX_REBUILD=1 builds it again. It is for
+# temporary packages); X2_PANEL_FIX_REBUILD=1 builds it again. Since 23 Dec 2026
+# it brings its own copy of the tray-menu library in /usr/local/lib/x2-panel:
+# with the packaged one the panel crashed on a tap on a network while the
+# Wi-Fi menu was being read again (the two panel/dbusmenu-*.patch). It is for
 # lxqt-panel 2.4.0 only and does not follow upgrades: after a panel upgrade
 # delete /usr/local/bin/lxqt-panel, or the old program keeps running.
 if [ "${X2_PANEL_FIX:-1}" != 0 ] && [ -e "$here/panel/build-x2-panel.sh" ]; then
-    if [ ! -e /usr/local/bin/lxqt-panel ] || [ "${X2_PANEL_FIX_REBUILD:-0}" = 1 ]; then
+    if [ ! -e /usr/local/bin/lxqt-panel ] || [ ! -e /usr/local/lib/x2-panel/libdbusmenu-lxqt.so.0 ] || [ "${X2_PANEL_FIX_REBUILD:-0}" = 1 ]; then
         sh "$here/panel/build-x2-panel.sh" || echo "   the fixed panel was NOT built; the packaged one stays in use" >&2
     fi
 else
@@ -1639,6 +1642,35 @@ NoDisplay=true
 EOF
 gio mime text/plain org.xfce.mousepad.desktop >/dev/null || true
 gio mime text/markdown x2-mdview.desktop >/dev/null || true
+
+echo "== 8m. start the panel again when it has lost the session bus (skip with X2_PANEL_CHECK=0)"
+# Now and then the panel loses its connection to the session bus and goes on
+# running, with a tray that no longer changes. x2-panel-check (see the comments
+# in panel/x2-panel-check) has LXQt's session start it again after 10 s. It
+# sleeps until the bus tells it that the panel's name has gone.
+# Off switch:  systemctl --user disable --now x2-panel-check
+if [ "${X2_PANEL_CHECK:-1}" != 0 ] && [ -e "$here/panel/x2-panel-check" ]; then
+    sudo install -m755 "$here/panel/x2-panel-check" /usr/local/bin/x2-panel-check
+    mkdir -p "$HOME/.config/systemd/user"
+    cat > "$HOME/.config/systemd/user/x2-panel-check.service" <<'EOF'
+[Unit]
+Description=Start the panel again when it has lost the session bus (x2-panel-check)
+
+[Service]
+ExecStart=/usr/local/bin/x2-panel-check
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+    { systemctl --user daemon-reload && systemctl --user enable x2-panel-check.service &&
+        systemctl --user restart x2-panel-check.service; } ||
+        echo "   could not start x2-panel-check.service now; run: systemctl --user enable --now x2-panel-check" >&2
+else
+    echo "   skipped"
+    systemctl --user disable --now x2-panel-check.service 2>/dev/null || true
+fi
 
 echo "== 9. make it the session tinydm starts at boot"
 echo "previous session: $(readlink -f /var/lib/tinydm/default-session.desktop 2>/dev/null || echo none)"

@@ -1,0 +1,47 @@
+libdbusmenu-lxqt: a menu keeps its window while its entries are replaced.
+
+Our own, on top of dbusmenu-submenu-crash.patch. Applied by build-x2-panel.sh;
+tested by test-menu-crash.sh.
+
+When a program changes its menu, the library removed all entries and then added
+the new ones. In between the menu had no size, and Qt closed its window. On
+Wayland Qt could not always open it again ("Failed to create grabbing popup"),
+and the next submenu had no parent: "xdg_popup has no parent", "The Wayland
+connection experienced a fatal error", and the panel ended without a crash
+record. Now a blank entry stays in the menu until the new ones are there.
+
+--- a/src/dbusmenuimporter.cpp
++++ b/src/dbusmenuimporter.cpp
+@@ -538,7 +538,20 @@ void DBusMenuImporter::slotGetLayoutFinished(QDBusPend
+     QAction *activeAction = nullptr;
+     int index = 0;
+ 
+-    menu->clear();
++    // Do not leave the menu without entries, not even for a moment: Qt hides
++    // the window of a visible widget that has no size. On Wayland the popup is
++    // gone with it and cannot always be opened again, and the next submenu
++    // then has no parent, a protocol error that ends the program.
++    const QList<QAction*> oldActions = menu->actions();
++    QPointer<QAction> placeholder = new QAction(QStringLiteral(" "), menu);
++    placeholder->setEnabled(false);
++    menu->addAction(placeholder);
++    for (QAction *old : oldActions) { // as in "QMenu::clear()"
++        menu->removeAction(old);
++        if (old->parent() == menu && old->associatedObjects().isEmpty()) {
++            delete old;
++        }
++    }
+ 
+     for (const DBusMenuLayoutItem &dbusMenuItem : std::as_const(rootItem.children)) {
+         QAction *action = d->createAction(dbusMenuItem.id, dbusMenuItem.properties, menu);
+@@ -569,6 +582,10 @@ void DBusMenuImporter::slotGetLayoutFinished(QDBusPend
+         // So, a recursive call "d->refresh(dbusMenuItem.id)" is not needed here.
+     }
+ 
++    if (menu->actions().size() > 1) { // else it stays until the next layout
++        delete placeholder;
++    }
++
+     if (activeIndex > -1 && !activeAction) { // try to activate the last action
+         const auto acts = menu->actions();
+         for (int i = acts.size() -1; i >= 0; --i) {

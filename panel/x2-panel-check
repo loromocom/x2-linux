@@ -1,0 +1,66 @@
+#!/bin/sh
+# x2-panel-check: start the panel again when it has lost the session bus.
+#
+# Installed as /usr/local/bin/x2-panel-check by setup-lxqt.sh (step 8m) and
+# run by the user unit x2-panel-check.service. Off switch:
+#     systemctl --user disable --now x2-panel-check
+# What it did and when:  journalctl --user -u x2-panel-check
+#
+# Now and then (16, 22 and 23 Dec 2026) lxqt-panel loses its connection to the
+# session bus and goes on running. Qt does not connect again: the tray shows
+# the battery and the Wi-Fi of that moment for hours, Ctrl+Esc and the swipe
+# from the bottom edge do nothing. The cause is not known (log.md, 23 Dec).
+#
+# The bus tells when the panel's tray name goes (no polling). A panel that
+# ends, or that somebody starts again, loses the name too, so GRACE seconds
+# later the same process must still run and must not be a client of the bus.
+# Only then LXQt's session, which runs the panel, is asked to start it again.
+# Tests: test_x2_panel_check.py
+
+NAME=org.kde.StatusNotifierWatcher
+GRACE=10        # seconds between the loss and the restart
+PAUSE=60        # seconds after a restart before the next one
+
+panel()   { pgrep -u "$(id -u)" -x lxqt-panel | head -n 1; }
+running() { pgrep -u "$(id -u)" -x lxqt-panel | grep -qx "$1"; }
+
+# Is process $1 a client of the session bus? 0 yes, 1 no, 2 no answer.
+on_bus() {
+    list=$(busctl --user list --no-legend 2>/dev/null) && [ -n "$list" ] || return 2
+    printf '%s\n' "$list" | awk -v p="$1" '$2 == p { f = 1 } END { exit !f }'
+}
+
+session() {     # stopModule|startModule
+    busctl --user call org.lxqt.session /LXQtSession org.lxqt.session "$1" s lxqt-panel.desktop >/dev/null 2>&1
+}
+
+check() {
+    old=$(panel)
+    [ -n "$old" ] || return
+    sleep $GRACE
+    running "$old" || return
+    on_bus "$old"
+    [ $? = 1 ] || return
+
+    echo "panel $old lost the session bus $GRACE s ago and goes on running"
+    session stopModule || { echo "LXQt's session does not answer: left as it is"; return; }
+    i=0
+    while running "$old"; do
+        [ $i -lt 10 ] || { echo "panel $old did not end: left as it is"; return; }
+        sleep 1; i=$((i + 1))
+    done
+    session startModule
+    i=0
+    until new=$(panel); [ -n "$new" ] && on_bus "$new"; do
+        [ $i -lt 30 ] || { echo "the new panel (${new:-none}) is not on the session bus after $i s"; break; }
+        sleep 1; i=$((i + 1))
+    done
+    [ $i -lt 30 ] && echo "started again as $new after $i s"
+    sleep $PAUSE
+}
+
+LC_ALL=C gdbus monitor --session --dest $NAME --object-path /x2 | while read -r line; do
+    case $line in *"does not have an owner"*) check ;; esac
+done
+echo "x2-panel-check: the session bus is gone" >&2
+exit 1
