@@ -2396,3 +2396,18 @@ Owner's yes to the downloads, the build and the installation if the crash test p
 - Build folder deleted 05:00Z (owner's yes): 4.2 GB, the system partition from 18.2 to 14.0 GB used. The fixed panel and the backups are elsewhere.
 - More space, owner's yes to each item (05:05Z to 05:09Z): 398 downloaded package files in `/var/cache/apk` (1.1 GB), two old Claude Code versions (643 MB), 179 crash records (about 235 MB), leftovers of builds and tests in `/home/agent/x2-setup` (`look`, `nightlight`, `stage`, `x2-build`, `x2-bluetooth.new`) and `/root` (`.cache/x2-labwc`, `x2-hib-logs`, `x2-labwc-build`), about 40 MB. Older entries name some of these paths; they are gone now. `/usr/local/bin/labwc` still has `/root/.cache/x2-labwc/dev/usr/lib` as a library path from its build; it runs as the owner's account, which cannot read `/root`, and starts without it (`--version`, no library missing). After all of it: 12.1 GB used.
 - Kept: three crash records of 18 Dec not looked into (two of the panel in Qt's pen input, one of labwc from a series of 28: `handle_renderer_lost`, `reload_config_and_theme`, `theme_finish`), the journal, all backups, `gsctool-build`, the 8 GB swap file for hibernation.
+
+### The second fault at upstream: pull request 37 tested (23 Dec, 05:16Z to 05:41Z)
+
+Owner's yes to the build packages and the test. Nothing installed, the owner's session not touched.
+
+- Correction to the entry above: upstream has a proposal for the same cause, `libdbusmenu-lxqt` pull request 37 (open, in review). It keeps the menu's size while the menu is filled again (`Menu::sizeHint`); ours keeps a blank entry in it. Pull request 36, merged, is our first fix.
+- Built: upstream's master (`0ac7905`) without and with pull request 37 (`3e40bb5`), only the library, in a system folder of its own (1.3 GB, deleted afterwards). The minimum for `lxqt-build-tools` lowered from 2.5.0 to 2.4.0 in both copies. The panel is the installed one; it does not use the changed class itself.
+- `panel/test-menu-crash.sh`, seeds 1 to 4, tray at both sides:
+
+| Library | `random`, 70 s each | Fixed cases, both sides |
+|---|---|---|
+| master | **4 of 8 end** with "xdg_popup has no parent" | 12 of 12 pass |
+| master with pull request 37 | **8 of 8 pass** | 12 of 12 pass |
+
+- So upstream's master still has the second fault, and pull request 37 removes it in this test. A library with both 36 and 37 can take the place of our two patches; until a release has them, ours stay. An upgrade of the package does not switch our copy off, so `PLAN.md`, "Updates and maintenance", now says what to look at after an upgrade and what can go.
