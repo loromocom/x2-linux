@@ -234,6 +234,12 @@ if [ "$1" = post ]; then
     date +%s > /run/x2-last-resume
     systemd-run --quiet --collect --on-active=8 --timer-property=AccuracySec=1s "$0" check 2>/dev/null
 fi
+# Charge cap (step 5): its watcher does not run during a sleep. Where the
+# embedded controller has no limit of its own, this ends the charging now if
+# the battery is at the lower limit or above; from below, it charges on, past
+# the cap, until the next wake. Before a hibernation too: the controller stays
+# on while the tablet is off.
+[ "$1" = pre ] && [ -x /usr/local/sbin/x2-charge-cap ] && /usr/local/sbin/x2-charge-cap sleep
 # Keyboard cover: cut its power for the sleep (2026-12-17). Attached, it costs
 # about 3.5 to 6 mA asleep, and it keeps its power even when it may not wake
 # the tablet. The embedded controller can be told the cover is gone, which
@@ -483,10 +489,16 @@ if apk info -e .x2-ectool-build >/dev/null 2>&1; then sudo apk del .x2-ectool-bu
 #    battery down to LOWER and recharges, over and over, while plugged in.
 #  - "idle" mode: the charger powers the tablet and the battery is left alone.
 #    The EC does not enter it by itself, so a watcher switches to it at the cap.
-# The sustainer is always the fallback: at boot, and whenever the watcher stops.
-#   x2-charge-cap status   show the EC's setting
+# The sustainer is the fallback: at boot, and whenever the watcher stops.
+# Older EC firmware has no sustainer: 6581, which came back on 20 Dec 2026 with
+# the firmware's second slot, knows "normal" and "idle" only. Then the watcher
+# alone holds the cap, while the tablet is awake. Before a sleep the sleep hook
+# (step 3) has it hold the battery if that is at LOWER or above; from below
+# LOWER it charges on, past the cap, until the next wake.
+#   x2-charge-cap status   show who holds the cap, and the EC's setting
 #   x2-charge-cap off      charge to 100% (until "on" or the next boot)
 #   x2-charge-cap on       back to the cap
+# Tests: charge-cap/test_x2_charge_cap.py
 sudo tee /usr/local/sbin/x2-charge-cap >/dev/null <<'EOF'
 #!/bin/sh
 # Battery charge cap through the embedded controller. Written by setup-hardware.sh.
@@ -497,15 +509,24 @@ POLL=30
 E=/usr/local/sbin/ectool
 B=/sys/class/power_supply/sbs-12-000b
 FLAG=/run/x2-charge-cap.off
+# Who holds the cap, for "status" and the settings window: ec (the EC's own
+# limit), watcher (this program, while the tablet is awake), failed (the EC
+# refuses). No file: nobody.
+STATE=/run/x2-charge-cap.state
 
-apply() { # Set the EC sustainer and read it back.
+apply() { # Set the EC sustainer and read it back. Fails at once if this EC has none.
     # Two reasons to retry: /dev/cros_ec can appear a little after boot, and this
     # firmware drops the bounds when the command also has to leave IDLE or
     # DISCHARGE mode, so the first attempt from those modes only returns to NORMAL.
     i=0
     while [ $i -lt 15 ]; do
-        $E chargecontrol normal "$LOWER" "$UPPER" >/dev/null 2>&1
-        $E chargecontrol 2>/dev/null | grep -q "sustainer = on ($LOWER% ~ $UPPER%)" && return 0
+        # The sustainer came with version 2 of the command: bit 2 of the mask.
+        case "$($E cmdversions 0x96 2>/dev/null)" in
+            *mask*[4-7c-f])
+                $E chargecontrol normal "$LOWER" "$UPPER" >/dev/null 2>&1
+                $E chargecontrol 2>/dev/null | grep -q "sustainer = on ($LOWER% ~ $UPPER%)" && return 0 ;;
+            *mask*) return 1 ;;
+        esac
         i=$((i + 1)); sleep 2
     done
     return 1
@@ -516,25 +537,44 @@ on_ac() {
     done
     return 1
 }
+hold() { # For a time without the watcher: on the charger, from LOWER on, charge no further.
+    [ ! -e $FLAG ] && on_ac && [ "$(cat $B/capacity)" -ge "$LOWER" ] && $E chargecontrol idle >/dev/null 2>&1
+}
+setstate() { # ec | watcher | failed
+    [ "$state" = "$1" ] && return
+    state=$1; echo "$1" > $STATE
+    echo "state: $1 (battery $(cat $B/capacity)%, $(cat $B/status))"
+}
 setmode() { # cap | idle | off
     case "$1" in
-        cap)  apply ;;
-        idle) $E chargecontrol idle >/dev/null ;;
-        off)  $E chargecontrol normal >/dev/null ;;
+        cap)  if [ $kind = ec ]; then apply; else $E chargecontrol normal >/dev/null 2>&1; fi ;;
+        idle) $E chargecontrol idle >/dev/null 2>&1 ;;
+        off)  $E chargecontrol normal >/dev/null 2>&1 ;;
     esac && { [ "$mode" = "$1" ] || echo "mode $mode -> $1 (battery $(cat $B/capacity)%, $(cat $B/status))"; mode=$1; }
 }
 
 case "${1:-status}" in
-    apply) apply ;;
     on)    rm -f $FLAG; systemctl is-active -q x2-charge-cap.service || apply ;;
     off)   touch $FLAG; systemctl is-active -q x2-charge-cap.service || $E chargecontrol normal ;;
     status)
         [ -e $FLAG ] && echo "Cap lifted with 'x2-charge-cap off' (until 'on' or the next boot)."
-        echo "Watcher: $(systemctl is-active x2-charge-cap.service)   Range: $LOWER% to $UPPER%"
-        exec $E chargecontrol ;;
+        echo "Watcher: $(systemctl is-active x2-charge-cap.service)   Range: $LOWER% to $UPPER%   State: $(cat $STATE 2>/dev/null || echo none)"
+        echo "Battery: $(cat $B/capacity)%, $(cat $B/status)"
+        # Older EC firmware does not tell: then only the reason, without ectool's help text.
+        r=$($E chargecontrol 2>&1) && echo "$r" || echo "$r" | head -n 1 ;;
+    sleep) # From the sleep hook, before a sleep. The EC's own limit needs no help.
+        # The watcher does not hear of it; that puts itself right at the re-send below.
+        [ "$(cat $STATE 2>/dev/null)" = watcher ] && hold
+        exit 0 ;;
+    stopped) # From systemd, however the watcher ended: leave what cap there can be.
+        if [ ! -e $FLAG ] && apply; then echo ec > $STATE; exit 0; fi
+        rm -f $STATE
+        hold || $E chargecontrol normal >/dev/null 2>&1
+        exit 0 ;;
     watch)
-        mode=none; n=0
-        setmode cap || exit 1
+        mode=none; n=0; state=none
+        if apply; then kind=ec; mode=cap; else kind=watcher; fi
+        setstate $kind
         while :; do
             cap=$(cat $B/capacity); st=$(cat $B/status)
             if [ -e $FLAG ]; then want=off
@@ -543,7 +583,7 @@ case "${1:-status}" in
                 # Holding. Go back to charging only if the level has fallen below the band.
                 if [ "$cap" -lt "$LOWER" ]; then want=cap; else want=idle; fi
             elif [ "$cap" -ge "$UPPER" ]; then want=idle
-            elif [ "$st" = Discharging ] && [ "$cap" -ge "$LOWER" ]; then
+            elif [ $kind = ec ] && [ "$st" = Discharging ] && [ "$cap" -ge "$LOWER" ]; then
                 # On the charger, inside the band and draining: the EC has reached the
                 # cap and switched to battery power. Hold on charger power instead.
                 want=idle
@@ -559,7 +599,13 @@ case "${1:-status}" in
                 echo "charging at $cap% while holding: idle sent again"
                 n=20
             fi
-            if [ "$want" != "$mode" ] || [ $n -ge 20 ]; then setmode "$want"; n=0; fi
+            if [ "$want" != "$mode" ] || [ $n -ge 20 ]; then
+                # Refused: tried again at the next poll. "idle" is refused without the
+                # charger too, which may just have gone.
+                if setmode "$want"; then setstate $kind; n=0
+                elif [ "$want" != idle ] || on_ac; then setstate failed
+                fi
+            fi
             sleep "$POLL"
         done ;;
     *) echo "usage: x2-charge-cap [status|on|off]" >&2; exit 2 ;;
@@ -572,8 +618,8 @@ Description=Battery charge cap through the embedded controller (x2-charge-cap)
 
 [Service]
 ExecStart=/usr/local/sbin/x2-charge-cap watch
-# If the watcher stops for any reason, leave the EC's own cap in place.
-ExecStopPost=/usr/local/sbin/x2-charge-cap apply
+# If the watcher stops for any reason, leave what cap there can be without it.
+ExecStopPost=/usr/local/sbin/x2-charge-cap stopped
 Restart=on-failure
 RestartSec=10
 
@@ -583,6 +629,7 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable x2-charge-cap.service
 sudo systemctl restart x2-charge-cap.service
+sleep 2
 sudo /usr/local/sbin/x2-charge-cap status
 
 echo "== 6. lid switch bridge (x2-switchd)"

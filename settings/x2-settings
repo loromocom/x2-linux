@@ -41,6 +41,8 @@ MICRULE = "/etc/udev/rules.d/72-x2-mic-off.rules"
 NIGHT_CONF = os.path.join(CONFIG, "x2-nightlight.conf")
 NIGHT_STATUS = os.path.join(RUN, "x2-nightlight.status")
 VNC_CONF = os.path.join(CONFIG, "x2-vnc", "config")
+CAPOFF = "/run/x2-charge-cap.off"
+CAPSTATE = "/run/x2-charge-cap.state"       # who holds the limit: ec, watcher, failed; see x2-charge-cap
 DEVNULL = subprocess.DEVNULL
 ASK = {}                    # dialogs of the open window, by row ID
 
@@ -292,7 +294,17 @@ def cap_range():
 
 
 def capped():
-    return not os.path.exists("/run/x2-charge-cap.off")
+    return not os.path.exists(CAPOFF)
+
+
+def cap_note():
+    """What "off" means; while it is on, what the limit cannot do."""
+    state = read(CAPSTATE)
+    if not capped() or state == "ec":
+        return "Off: charge to 100%, until switched on or the next start"
+    if state == "watcher":
+        return "Works while the tablet is awake; asleep or off, the battery can charge to 100%"
+    return "Not working: the battery charges to 100%"
 
 
 def awake_left():
@@ -547,8 +559,7 @@ def rows():
         ]),
         ("Power", [
             ("info", "battery", "Battery", battery_text),
-            ("switch", "charge", "Charge limit %d to %d%%" % (lower, upper),
-             "Off: charge to 100%, until switched on or the next start",
+            ("switch", "charge", "Charge limit %d to %d%%" % (lower, upper), cap_note,
              capped, lambda on: root("charge-cap", word(on))),
             ("switch", "awake", "No idle sleep for an hour", awake_text, lambda: awake_left() > 0, set_awake),
             ("switch", "resleep", "Sleep again after a wake nobody answers",
