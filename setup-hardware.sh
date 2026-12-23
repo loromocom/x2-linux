@@ -137,13 +137,23 @@ fi
 # time stamp of its last read. After the resume a new time stamp means it read
 # a finger during the sleep: leave "match <time>" or "nomatch <time>" in
 # /run/x2-fp-wake for x2-lock, before the fingerprint wait is restarted below.
-# fp_wake in the log line: armed, match, nomatch, none (armed, nothing read).
+# With the lid closed the reader is not armed, and a wait of the lock screen's
+# own that is still on is ended: things pressing on the reader woke the closed
+# tablet (19 and 21 Dec 2026). Opening the lid wakes it then, and the lock
+# screen waits for a finger as after any wake. A tablet that is closed only
+# after it fell asleep keeps its armed reader until the next wake.
+# fp_wake in the log line: armed, match, nomatch, none (armed, nothing read),
+# lid (not armed, the lid was closed).
 FP="/usr/local/sbin/ectool --name=cros_fp"
 fpt0() { sed -n 's/^FP stats (t0=\([0-9]*\) us).*/\1/p'; }
 fwk=-
 if [ "$1" = pre ]; then
     rm -f /run/x2-fp-wake /run/x2-fp-wake.pre
-    if [ "$2" != hibernate ] && [ -x /usr/local/sbin/ectool ] && ls /run/user/*/x2-lock-fpwake >/dev/null 2>&1; then
+    if [ "$2" = hibernate ] || [ ! -x /usr/local/sbin/ectool ]; then
+        :
+    elif grep -qs '^lid=closed' /run/x2-switchd/state; then
+        $FP fpmode reset >/dev/null 2>&1 && fwk=lid
+    elif ls /run/user/*/x2-lock-fpwake >/dev/null 2>&1; then
         $FP fpmode match >/dev/null 2>&1 && $FP fpstats 2>/dev/null | fpt0 > /run/x2-fp-wake.pre && fwk=armed
     fi
 elif [ "$1" = post ] && [ -s /run/x2-fp-wake.pre ]; then
