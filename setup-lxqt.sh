@@ -1033,7 +1033,35 @@ cat > "$HOME/.config/labwc/rc.xml" <<'EOF'
     <keybind key="A-Escape">
       <action name="None" />
     </keybind>
+    <!-- Two desktops (<desktops> below). Ctrl+Alt+Left or Right: the other
+         desktop; with Shift the window in front goes along. x2-gestures
+         presses the first two for a four-finger swipe on the trackpad. -->
+    <keybind key="C-A-Left">
+      <action name="GoToDesktop" to="left" wrap="yes" />
+    </keybind>
+    <keybind key="C-A-Right">
+      <action name="GoToDesktop" to="right" wrap="yes" />
+    </keybind>
+    <keybind key="C-A-S-Left">
+      <action name="SendToDesktop" to="left" follow="yes" wrap="yes" />
+    </keybind>
+    <keybind key="C-A-S-Right">
+      <action name="SendToDesktop" to="right" follow="yes" wrap="yes" />
+    </keybind>
+    <!-- The window switcher with the windows of both desktops; Alt+Tab shows
+         those of the desktop in view. x2-gestures presses Ctrl+Alt+Tab for
+         four fingers up on the trackpad, then steps with Alt+Tab. -->
+    <keybind key="C-A-Tab">
+      <action name="NextWindow" workspace="all" />
+    </keybind>
+    <keybind key="C-A-S-Tab">
+      <action name="PreviousWindow" workspace="all" />
+    </keybind>
   </keyboard>
+  <!-- Two desktops, so that the panel's switcher (1, 2) has a use. A window
+       goes to the other one with the keys above, or from its window menu
+       (the icon in the title bar: Workspace). -->
+  <desktops number="2" />
   <!-- Title bar: the menu button (three lines, see <theme> below) opens the
        program's own menus (File, Edit, ...), which x2-appmenu builds. The
        application icon beside it keeps labwc's window menu. -->

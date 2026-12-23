@@ -5,7 +5,8 @@ with the panel stopped, because the panel rewrites panel.conf itself.
 - Theme ~/.local/share/lxqt/themes/x2-dark: a copy of the packaged "Leech"
   theme with the panel part of lxqt-panel.qss rewritten: the greys of the
   labwc title bars, flat buttons, a wider menu button, a line under running
-  programs (bright under the one in front).
+  programs (bright under the one in front), the same mark on the desktop
+  switcher for the desktop in view.
   Colours with transparency must be written rgba(r, g, b, a): Qt style
   sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
 - panel.conf [taskbar]: icons only, 44 wide, grouped by program.
@@ -87,6 +88,12 @@ shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
 #TaskBar QToolButton:on,
 #TaskBar QToolButton:pressed,
 #TaskBar QToolButton:on:pressed {
+    background: rgba(255, 255, 255, 38);
+    border-bottom: 2px solid #e1e6e6;
+}
+
+/* The desktop switcher: the desktop in view, marked as the program in front. */
+#DesktopSwitch QToolButton:on {
     background: rgba(255, 255, 255, 38);
     border-bottom: 2px solid #e1e6e6;
 }
