@@ -51,7 +51,7 @@ status and limitations pages say the same for readers.
 | `firmware/` | Read the firmware's boot settings and GBB flags from Linux, back up the flash, set `dev_boot_usb` and choose the firmware slot without ChromeOS; with tests. |
 | `rescue-card/` | Refresh a bootable, encrypted rescue copy on the microSD card from a snapshot. |
 | `mdview/` | Show Markdown files formatted, in Firefox. |
-| `vnc/` | Share the tablet's screen over VNC, on the local network and over Tailscale. |
+| `vnc/` | Share the tablet's screen over VNC, over Tailscale and on the networks the owner has marked; with tests. |
 | `snapshot-tablet.sh` | Run on another machine: copies the tablet's files into `snapshots/` with a checksum. |
 | `docs/` | Design notes and plans for single features. |
 | `AGENTS.md`, `CLAUDE.md` | Briefing and ground rules for an AI coding agent; `CLAUDE.md` points at `AGENTS.md`. |

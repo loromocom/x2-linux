@@ -2432,3 +2432,25 @@ Owner's yes to the build packages and the test. Nothing installed, the owner's s
 - Owner's test, pass (three sleeps by the power button, the screen made brighter, then darker): 06:13:07Z `backlight=16>1200`, 06:14:59Z `backlight=1200>1`. In the first period the screen had dimmed by itself before the button was pressed: the press lights it again before the sleep, so the value is the one in use. The awake line of the sleep before (06:11Z) has no `backlight`, as meant: its snapshot was from before the change.
 - The list of sleeps in `x2-settings` still reads the log (tried with a copy of the program: 256 sleeps, the last three right).
 - Not seen yet: a sleep begun by the idle timer (on battery only). **W3 done.**
+
+### Screen sharing only on marked networks, W4 part 1 (23 Dec, 06:41Z to 06:59Z)
+
+- Before: port 5900 was let in from every Wi-Fi and cable network, a foreign one included. Now: over Tailscale always, on a Wi-Fi or cable network only if the owner has marked it.
+- Firewall (`vnc/60_x2_vnc.nft`): the two rules for `wlan*` and `eth*` are replaced by one for a set of interface names, `x2_vnc_networks`, empty at every start. The rule for `tailscale0` stays.
+- `vnc/x2-vnc-networks` (`/usr/local/sbin`) writes the set anew, in one step, with the interfaces that are on a marked network. NetworkManager calls it through `/etc/NetworkManager/dispatcher.d/50-x2-vnc`, also from `pre-up.d` and `pre-down.d`: it waits for those two, so a network is open or closed before it is in use. Without NetworkManager's answer or without a list everything but Tailscale is closed.
+- The marks are in `/etc/x2-vnc-networks` on the tablet, by connection UUID. Set with "Share on this network" in Tablet settings, tab Setup, through `x2-setting share-network on|off UUID`; only a Wi-Fi or cable network in use can be marked. The address lists of Tablet settings and `x2-vnc status` say which addresses answer.
+- Limits: a network is known by its saved connection, so an open network (no password) can be imitated and is better not marked. The distribution's own rule lets everything in from `usb*` interfaces, port 5900 too; left as it is.
+- Tests: `vnc/test_x2_vnc_networks.py`, 29, seen to fail first; 18 deliberate faults all caught (two only after the tests were tightened). All 135 tests of the repository pass; the 29 pass in the tablet's own shell too. The real rules tried on the tablet in network namespaces of their own, with a listener on port 5900: old rules, change to the new ones, one, both and no network marked, and the whole of `/etc/nftables.nft` as at a start, all as meant.
+- Installed 06:59Z with the lines of `vnc/install-vnc.sh`. The nftables service was not reloaded; the old rules went and the new ones came in one step. The whole rule set before and after differs in these lines only, so Tailscale's rules are untouched. From another computer: Wi-Fi address closed, Tailscale address open. Backup: `/home/agent/x2-setup/backup/20261223-vnc-networks`.
+- Owner's tests, all pass (07:01Z to 07:29Z), looked at from another computer and with a temporary recorder on the tablet (0.4 s steps, no names; removed afterwards):
+
+| Test | Port 5900 on Wi-Fi | Over Tailscale |
+|---|---|---|
+| The network marked with the switch | open, the server answers | open |
+| After a restart | open by itself, one mark | open |
+| Changed to an unmarked network, 07:23:28Z | closed in the firewall before the new network was in use | open |
+| Slept there, woke on the marked one, 07:24Z to 07:26Z | open 1 s after the network was back | open |
+| Slept on the marked one, 07:27Z to 07:29Z | closed 1 s before the suspend, open 2 s after the network was back | open |
+
+- Because the set is emptied before each sleep, a wake on another network starts closed. That order (asleep on a marked network, awake on an unmarked one) was not tried itself. On the unmarked network the firewall's set was read, not the port tried from a computer there; an unmarked Wi-Fi was tried from outside right after the installation (closed).
+- Not tried: a cable network, and taking a mark away with the switch (both only in the automated tests). **W4 part 1 done**; part 2, the switches for passwordless sudo and remote access, is the owner's.
