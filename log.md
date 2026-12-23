@@ -2624,3 +2624,157 @@ Asked for: a run through the look for what still stands out, the cheap and often
 - Sleep 10:32Z to 16:19Z, 5 h 47 min in one piece, on battery, lid closed, cover unpowered, reader not armed (`fp_wake=lid`): 69 mAh, **11.9 mA**, 96% to 94%. The first long sleep on the firmware of slot A: no change. The six earlier long sleeps with the cover unpowered drew 12.0 to 12.9 mA.
 - The draw asleep is about constant in power, not in current: 99.5 mW here at 8.34 V, 95.6 to 98.8 mW in the others at 7.60 to 7.99 V (current times the mean of the voltages before and after). So sleeps at different levels are better compared in mW; a high level shows fewer mA.
 - Full capacity as the gauge gives it (`charge_full`; design 4180 mAh, battery made in June 2021): 3368 mAh at 167 cycles (16 Dec), 3322 mAh at 169 (22 Dec), 3390 mAh at 169 (23 Dec), which is 80.6%, 79.5% and 81.1% of the design. The figure moves by about 1% either way and the gauge gives its own error as 3%, so no loss can be measured over these eight days; these are the figures to compare with later. Nothing records it by itself: the sleep log has no `charge_full`, and `energy_full` is only `charge_full` times the voltage of the moment.
+
+### A split on-screen keyboard for landscape, as a trial (23 Dec, 20:43Z to 21:15Z)
+
+- Owner: in landscape the keys in the middle are out of the thumbs' reach. Wanted: side gaps of about one key, the keyboard in two halves (t, g, b | y, h, n), the current layout untouched, portrait as it is.
+- **`squeekboard/us+split_wide.yaml`**, a second layout beside `us_wide.yaml`. Same total width in layout units (950.976), so the same scale and key height. In landscape: keys 10 mm wide (15 in the normal layout; 10 is what those measure in portrait), side gap 15 mm (29), each half 6.5 keys, ending 80 mm from its edge, 71 mm between the halves. A space bar in each half; digits 1 to 5 | 6 to 0, so 6 is where y is. The layout key sits at the end of the left half, 70 to 80 mm from the edge; in the normal layout it is at 68 to 83, so it is found at the same place in both.
+- Squeekboard 1.43.1, from its source:
+  - it takes the layout from the first entry of `org.gnome.desktop.input-sources sources`, follows changes without a restart, and its layout key's menu lists all entries. For `us+split` it looks for `us+split_wide.yaml`, then falls back to `us_wide`;
+  - a tap between two keys goes to the key on its left, so the blank has to be a key of its own. An empty text would still be committed to the program, so the blank's action is a change to the view it is in;
+  - address, mail and terminal fields take their layout from the folders `url`, `email` and `terminal`: links there, or the split would be left in such fields;
+  - the two Shift keys differ: the lower one changes the view and sends no Shift; the one in the top row is the modifier (Shift+arrows, Shift+Tab, Ctrl+Shift+C).
+- `setup-lxqt.sh` step 4b: copies the file, makes the links, sets the list to `us`, `us+split` if it is empty (it was), adds the rule for the blank keys to `~/.config/gtk-3.0/gtk.css`. `setup-hardware.sh` step 9, `x2-gestures`: `OSK_SIDE_MM` in landscape 13 mm, was 25, which would now lie over keys.
+- Test desktop, screenshots viewed: all five views of the split; clicks on `q`, the strip left of `a`, `a`, five places in the blank, `y`, `p`, both space bars, `-`, Shift `q`, Shift and the blank, `q` gave exactly `qaayp  -Qq`; the menu switches there and back. "Page ↑" and "Page ↓" lost their arrows on the narrower keys, now "PgUp" and "PgDn". Without a physical size a headless screen gets Squeekboard's narrow kind of layout, so for the test the files also had the names without `_wide`; its height there is not the tablet's.
+- Installed 21:14Z by running that part of `setup-lxqt.sh` as the owner's account; the two normal layout files are unchanged by checksum. `x2-gestures` was the repository's before, service restarted and active. Backup: `/home/agent/x2-setup/backup/20261223-osk-split`.
+- **Not in effect until Squeekboard is restarted** (it reads `gtk.css` at its start; before that the blank keys would be drawn): Tablet settings, Help, On-screen keyboard, Restart.
+- Owner's test owed, in landscape: reach and key size, a tap in the blank, the bottom swipe from the 13 mm at the sides, in both layouts. In portrait the split has to be switched off by hand for now.
+- Other keyboards looked at (documents and source, none run): Stevia (menus on a hold, languages, word completion; layouts compiled in, no split found), wvkbd (blank keys and layouts of its own for landscape; layouts compiled in, no action on a hold), Onboard (calls its Wayland support unstable), Plasma Keyboard (needs input-method-v1, labwc has v2). Squeekboard stays.
+- **Open, if the trial is kept:** a patched build of Squeekboard: a tap on the layout key switches the split on and off, a hold of 0.7 s opens the menu while the finger is still down, the split only in landscape, "Keyboard Settings" opens a page for input languages in Tablet settings (none exists yet). Each language needs a split file of its own.
+
+### The split keyboard, second version: b on the right, wider keys (23 Dec, 21:25Z to 21:37Z)
+
+- Owner's test of the first version in landscape: works. Wanted: "b" on the right, wider keys at the cost of the middle blank, less of a reach to "q"; moving both halves a whole key further in would put "y" too far away.
+- With "b" gone the left half is 5.5 keys wide and the right one 6.5, so the halves need not stand at the same distance from their edges: only the left one moves in, by half a key. Middle of the key to the nearer side edge of the screen, in mm:
+
+| | First version | Now |
+|---|---|---|
+| Key width | 10.1 | 10.8 |
+| q | 20 | 26 |
+| w | 30 | 37 |
+| t | 60 | 69 |
+| y | 75 | 80 |
+| b | 75 (left half) | 74 (right half) |
+| Blank between t and y | 86 | 73 |
+
+- The strip this leaves at the left of each row does what the row's first key does. The layout key is at 69 to 80 mm from the left edge, still at its place in the normal layout. In the number and symbol views ";" and "=" went to the right half; F1 to F12 as before, three in each half.
+- Seen on the way: Squeekboard's own style sets the smaller letters of the top row and the F keys by the name of the outline (`small-row`, `action`). Outlines with names of their own got the large letters, cut off at the key's edge; both halves now use the same outlines.
+- `setup-lxqt.sh`: the rule in `gtk.css` names the new blank keys.
+- Test desktop, screenshots viewed: the strips left of `q` and `a`, `q a t v b y p`, both space bars, five places in the blank, Shift by its strip, `Q`, Shift and the blank, `b` gave exactly `qqaatvbyp  Qb`.
+- Installed 21:36Z (layout file and `gtk.css`, both the repository's by checksum). Backup, same folder: `us+split_wide.first.yaml`, `gtk.first.css`. In effect after a restart of the keyboard (Tablet settings, Help). Owner's test owed: "q" and "y".
+
+### The split keyboard, third version: narrower keys on the right (23 Dec, 21:45Z to 21:48Z)
+
+- Owner's test of the second version: the outer edges of both halves are right; "y" and "b" are still too far in, a thumb aiming for them comes down on "u" and "n". Decision: narrower keys, and then the layout stays as it is.
+- So the thumb falls short by more than half a key. Only the right half changed: keys of 9.6 mm (10.8), Backspace and Enter in proportion, the outer edge where it was. The left half was not at fault and stays, to the unit. Middle of the key to the right edge of the screen, in mm:
+
+| | Second version | Now |
+|---|---|---|
+| y | 80 | 73 |
+| u | 69 | 63 |
+| b, h | 74 | 68 |
+| n | 64 | 58 |
+| p | 37 | 34 |
+
+- The halves are now about equally wide (59 and 62 mm) and end 80 and 77.5 mm from their edges; 80 mm between the letters. The arrow and F keys are unchanged.
+- In the file: the right half's keys have an outline of their own (`right`), and `,` `/` `|`, which stand left in one view and right in another, have a second entry for the left. `setup-lxqt.sh`: one more blank key in the `gtk.css` rule.
+- Test desktop, all five views viewed; 19 keys and strips, five places in the blank, Shift `q`, then six signs in the number and symbol views gave exactly `qqaatvbyuphln,./-  Q/,6_|=`.
+- Installed 21:47Z, layout file and `gtk.css` as in the repository by checksum. Backup, same folder: `us+split_wide.second.yaml`, `gtk.second.css`. In effect after a restart of the keyboard.
+
+### The split keyboard, fourth version: equal keys on both sides (23 Dec, 21:49Z to 21:52Z)
+
+- Decision: the same key width on both sides, the left half's outer edge kept. It also brings "t" and "v" nearer; with keys of 10.8 mm "c" came instead of "v". The cost is a smaller target, 9.6 mm for 10.8 mm.
+- Only the left half changed. Middle of the key to the left edge of the screen, in mm:
+
+| | Third version | Now |
+|---|---|---|
+| q | 26 | 25 |
+| w | 37 | 35 |
+| t | 69 | 64 |
+| c | 64 | 59 |
+| v, g | 74 | 69 |
+
+- The left space bar is half a key longer, so that the layout key keeps its place (68.5 to 78 mm; normal layout 68 to 83 mm). 86 mm between "t" and "y". The top row and the F keys are unchanged.
+- The file is simpler again: one outline for the letters of both halves, no second entries for `,` `/` `|`; the `gtk.css` rule in `setup-lxqt.sh` is back to the second version's.
+- Test desktop, all five views viewed: 20 keys and strips, five places in the blank, Shift `q`, six signs in the number and symbol views gave exactly `over qqaatgcbyuhn/- Q/,6_|=`. The change to the normal layout through the layout key's menu works.
+- Installed 21:52Z, layout file and `gtk.css` as in the repository by checksum. Backup, same folder: `us+split_wide.third.yaml`, `gtk.third.css`. In effect after a restart of the keyboard.
+
+### Rotation with the small sharing picture on (23 Dec, 21:55Z to 22:04Z)
+
+- Reported: portrait not taken up, windows not resized when the tablet is turned.
+- State read on the tablet: sensor, `x2-rotate` and the panel follow (transform 180, later 90). `x2-vnc small` was on: its virtual screen, 1080x720 over the panel at 0,0, stays in landscape. This was the point left untested on 22 Dec.
+- Cause, reproduced in the test desktop: with the panel upright (823 wide), 411 of the virtual screen's 1234 units stand out beside it. A pointer that was on the right stays there (touch does not move it), and labwc puts a new window on the first screen that holds the pointer, here the virtual one. The window gets 1234x790 and keeps that screen, by its name, through later rotations. Windows opened before the turn, and the on-screen keyboard, followed the panel in every sequence tried: display off and on, turned while off, keyboard started anew.
+- Change: `x2-rotate` (`setup-lxqt.sh`) turns both screens in one step, the virtual one to 720x1080 for the upright positions, and turns the panel alone if that fails; `x2-rotate reset` reads the panel's own transform instead of the first one listed. `vnc/x2-vnc`: `small` starts in the shape the panel has.
+- Test in the test desktop with both scripts, a stand-in for `monitor-sensor`, real `wayvnc` and a small RFB client: four orientations, sharing off, small, full, small again while upright, reset. Old scripts: 6 checks fail, all with the small screen on. New: none. The viewer is sent the new size at each turn and stays connected. Not tried there: a real panel and the virtual screen turned in one step.
+- With the split layout chosen, portrait loads the normal `us.yaml` in the test desktop. Not so on the tablet: next entry.
+- Installed 22:04Z: `/usr/local/bin/x2-rotate`, `/usr/local/bin/x2-vnc`. Backup: `20261223-rotate-small`. In effect when `x2-rotate` starts again (rotation lock on and off, or the cover on and off). Owner's test: rotation works, over VNC too.
+
+### The split keyboard in portrait; the VNC pointer on a turned screen (23 Dec, 22:27Z to 22:44Z)
+
+**Keyboard**
+
+- The tablet shows the split in portrait too, squeezed to keys of 6.4 mm with 57 mm between the halves. Squeekboard takes the `_wide` files for every screen whose shorter side is 115 mm or more, upright or not (`state.rs`, `get_preferred_height_and_arrangement`). The test desktop's screen has no size in mm and gets the other files, so the statement above did not hold for the tablet. `us.yaml` is not used on this tablet.
+- Owner: a smaller blank in portrait, the reach from the tablet's corners being the same. New `squeekboard/us+split-tall_wide.yaml`: every key has the size (9.6 mm) and the distance from its own side that it has in landscape; only the blank shrinks, to 8.7 mm. Wider keys would put "y" and "b" where they were in the second version. The left space bar is 1 mm shorter, so that the layout key fits between the two space bars. Each half of the blank types the letter beside it.
+- Squeekboard cannot choose a file by orientation. `x2-rotate` changes the name in `org.gnome.desktop.input-sources sources` at each turn (`us+split` or `us+split-tall`), whichever layout is first in the list; `reset` too.
+
+**Pointer**
+
+- Owner: over VNC, with the full picture, the pointer keeps the directions of the unturned screen.
+- Measured in the test desktop with a small RFB client: sent to 0.25, 0.10 of the picture, the pointer arrives there in landscape, at 0.10, 0.75 in portrait, 0.75, 0.90 upside down. A viewer that connects after the turn is right.
+- Cause, labwc 0.20.3 (`src/seat.c`; the same on its master branch today): `seat_output_layout_changed()` and `seat_reconfigure()` map every pointer to an output again by `output_name`, which a virtual pointer does not have. The output that `wayvnc` had named for it is lost, and with it the turning of the coordinates.
+- Rejected: `wayvncctl attach` after each turn. `wayvnc` 0.10.2 ends when a viewer is connected.
+- Change: `labwc/virtual-pointer.patch` notes the output's name in the pointer. `labwc/build-x2-labwc.sh` applies it; new there: `X2LABWC_NO_INSTALL=1` builds without installing.
+- Built on the tablet as a transient unit. The build packages are off again, but adding them brought updates that stay: Mesa 26.3.1 to 26.3.2 (all its packages), `krb5-libs` 1.22.4 to 1.22.5, `sqlite-libs` 3.54.1-r0 to r1.
+
+**Test and install**
+
+- One run with the real scripts, a stand-in for `monitor-sensor` and a viewer connected throughout, typing through the viewer's pointer: 16 checks, pointer in all four orientations and with the small picture on and off, the right layout file with the keyboard open and hidden, the normal layout chosen. Old scripts and labwc: the pointer and layout checks fail. New: none. 35 taps in portrait gave exactly `qwerttyyupagghhlzvvbbm/  qB556--&:;`. The 22 checks of the entry above pass on the new labwc.
+- Installed 22:44Z: `x2-rotate`, `/usr/local/bin/labwc`, the layout file with its three links. Backup: `20261223-split-portrait`. labwc is in use from the next login.
+- Owner's test after a new login: the VNC pointer turns with the screen. Owed: touch, pen and night light as before.
+
+### The split keyboard in portrait, second version: narrower keys (23 Dec, 22:50Z to 22:54Z)
+
+- Owner's test: a thumb aiming for "y" and "t" comes down on "u" and "r". Decision: the outer edges stay, narrower keys, a larger blank.
+- So the same distance from the sides does not give the same reach in both orientations. Keys of 8.4 mm (9.6), the step that was right in landscape (10.8 to 9.6). Middle of the key to the nearer side of the screen, in mm:
+
+| | First version | Now |
+|---|---|---|
+| t | 64 | 58 |
+| v, g | 69 | 62 |
+| y | 73 | 66 |
+| b, h | 68 | 61 |
+| Blank between the halves | 9 | 22.5 |
+
+- Of the blank, 4.4 mm on each side still type the letter beside them; the rest types nothing. The top row and the F keys are narrower in proportion.
+- Test desktop, the combined run of the entry above with the new places: 16 checks pass, 37 taps (two of them in the blank) gave exactly `qwerttyyupagghhlzvvbbm/  qB556--&:;`; views viewed.
+- Installed 22:54Z, only `us+split-tall_wide.yaml`; read at the next turn of the screen. Backup: `us+split-tall_wide.first.yaml` in `20261223-split-portrait`. Owner's test: better, "y" still a reach; next entry.
+
+### Portrait split, third version; 720p as the default for screen sharing (23 Dec, 23:05Z to 23:28Z)
+
+**Keyboard**
+
+- Decision: in portrait the free space on the right a third smaller. `us+split-tall_wide.yaml`: the right half is 5 mm further out (10 mm from the edge, was 15), keys as before (8.4 mm), left half where it was, 27.5 mm between the halves. Middle of "y" to the right edge: 60.5 mm (was 65.5), "b" and "h" 56 mm (was 61).
+- Squeekboard has one side margin for both sides, so on the left an unseen strip that types nothing takes up the difference.
+- `x2-gestures`: the swipe from the bottom edge beside the keyboard counted up to 16 mm from either side in portrait, which would now lie over keys on the right. `OSK_SIDE_MM` has a left and a right value: 14 and 9 mm in portrait, 13 and 13 in landscape as before. Service restarted.
+
+**720p as the default**
+
+- `x2-vnc serve` makes the small screen itself before it starts `wayvnc`, so it is there from login on. `x2-vnc full` is remembered (`~/.config/x2-vnc/full`), `x2-vnc small` forgets it; both work with sharing off too. If the small screen does not come, the full picture is sent.
+- Tablet settings: "Share at 720p" shows and sets that choice. The advice to switch it off before rotating is gone.
+- Desk mode, found in the test desktop: with the small screen on, closing the cover with an external display moved the windows to the small screen, where nobody sees them. `x2-dock` now has it taken away before it switches the panel off and brought back after (`x2-vnc away`, `x2-vnc back`). While the panel is off the external display is sent.
+- Also there: `x2-dock` missed a cover closed again while it was still switching the panel on, which now takes some seconds. It looks at the cover once more afterwards.
+
+**A crash of labwc in the test desktop, explained**
+
+- Seen on 22 Dec and again now: `Assertion failed: found (types/wlr_output_management_v1.c: head_send_state: 777)` when a screen is switched on again with `wlr-randr` while `wayvnc` runs. The small screen has nothing to do with it.
+- wlroots 0.20.2: for a screen without a list of fixed modes, a stand-in mode is announced once, to the programs that listen at that moment. If `wayvnc` has it already, the `wlr-randr` that switches the screen on never gets it, and the check fails. Tried: `wayvnc` started only after the switching off: the first switching on passes, the second ends labwc, as this predicts.
+- The panel has fixed modes, which every program is told of, so by the source it is not affected. Not tried on the panel itself. The screen `x2-vnc` has none: nothing here switches it off and on with `wlr-randr`.
+
+**Test and install**
+
+- Test desktop, two screens, the real `x2-vnc` and `x2-dock` with stand-ins for the cover and the display's plug (`wayvnc` restarted around the switching on, for the crash above): sharing started with the desktop, one second after it, and with the screen upright; both choices, kept over a restart; cover closed and opened, closed again after 2 s, display unplugged while closed. All as wanted. Windows leave room for panel and keyboard, an area photographed with `grim` is the same to the byte with the small screen on, `swaylock` covers both screens and unlocks.
+- Not testable there: the touch lock screen (`peanutbutter` ends without a touchscreen).
+- The combined run for the keyboard (16 checks, the text exact, three taps in blank places type nothing) and the 22 rotation checks pass.
+- Installed 23:28Z: `x2-vnc`, `x2-dock`, `x2-settings`, `x2-gestures`, the portrait layout. Backup: `20261223-small-default`. `x2-dock` is in use from the next login.
+- Not measured: what drawing the desktop a second time at a quarter of the pixels costs in battery.
+- Owner's tests passed (23 Dec): portrait keyboard; after a new login, 720p without switching it on, the touch lock screen, desk mode with sharing on, rotation. So the panel itself is not affected by the crash above.
