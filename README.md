@@ -43,9 +43,9 @@ status and limitations pages say the same for readers.
 | `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, and a display colour matrix in wlroots. |
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them. |
-| `charge-cap/` | Tests for the battery charge cap; the program itself is in `setup-hardware.sh`, step 5. |
+| `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
 | `nightlight/`, `idle/`, `squeekboard/` | Night light helper, display-off when idle, on-screen keyboard layouts. |
-| `fingerprint/` | Patch for libfprint's ChromeOS fingerprint driver. |
+| `fingerprint/` | Patch for libfprint's ChromeOS fingerprint driver; tests for the reader's part of the sleep hook. |
 | `hibernate/` | Helpers from the hibernation work. |
 | `pen-charger.md`, `pen-charger/` | What the pen charger costs, the routes tried to switch it off, and a raw command tool for the embedded controller. |
 | `firmware/` | Read the firmware's boot settings and GBB flags from Linux, back up the flash, set `dev_boot_usb` and choose the firmware slot without ChromeOS; with tests. |

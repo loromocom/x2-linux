@@ -2411,3 +2411,24 @@ Owner's yes to the build packages and the test. Nothing installed, the owner's s
 | master with pull request 37 | **8 of 8 pass** | 12 of 12 pass |
 
 - So upstream's master still has the second fault, and pull request 37 removes it in this test. A library with both 36 and 37 can take the place of our two patches; until a release has them, ours stay. An upgrade of the package does not switch our copy off, so `PLAN.md`, "Updates and maintenance", now says what to look at after an upgrade and what can go.
+
+### No fingerprint wake with the lid closed, W2 (23 Dec, 05:48Z to 05:53Z)
+
+- Cause: the sleep hook armed the reader before every sleep, whatever the lid. With the lid closed, whatever presses on the reader is read, matches no finger and wakes the tablet (19 Dec, 21:25Z; 21 Dec, 08:33Z and 08:42Z).
+- Change, `setup-hardware.sh` step 3: if `/run/x2-switchd/state` has `lid=closed`, the hook sends `fpmode reset` and logs `fp_wake=lid`. It does so with or without the lock screen's mark, because a wait of the lock screen's own can have left the reader matching. No state file: armed as with an open lid. Before a hibernation the reader is left alone, as before.
+- Tried by hand with the tablet unlocked: `fpmode match` gives `0x40`, `fpmode reset` `0x0`.
+- What is left: a tablet that falls asleep open and is closed afterwards stays armed. Closing the lid does not wake it: the controller's wake mask for host events is `0x1208021e` (`ectool mkbpwakemask get hostevent`), which has the lid's opening and the power button in it and not its closing. The first wake by the reader ends in a sleep with the lid closed, so it can happen once per sleep and not again and again.
+- Tests: `fingerprint/test_sleep_hook_reader.py`, 11, the four for the new rule seen to fail first; eight deliberate faults all caught. They pass in the tablet's own shell too. All 97 tests of the repository pass.
+- Installed 05:53Z: `/usr/lib/systemd/system-sleep/x2-battery-log`, equal to the repository's. Backup: `/home/agent/x2-setup/backup/20261223-fp-lid`.
+- Owner's tests, both pass, the logs agree. Lid closed, 05:58:53Z to 06:00:11Z: `fp_wake=lid`, `fp_mode=0x0` before and after, the reader touched several times, no wake in between; woken by the lid (`spi6.0+3 keyboard-controller+3`, no `spi10.0`), unlocked by one touch 4 s later. Lid open, 06:01:26Z to 06:02:14Z: `fp_wake=armed`, then `match`, woken by `spi10.0` only, unlocked 1 s later. **W2 done.**
+
+### Brightness in the awake log, W3 (23 Dec, 06:04Z to 06:10Z)
+
+- The `awake` line now ends in `backlight=<after the wake>><at the sleep> vnc=on|off nightlight=on|off` (backlight as set, out of 1600; the other two from the running programs `wayvnc` and `x2-nightlight`). A snapshot without a value: no `backlight` field.
+- Different from the plan: LXQt dims the screen to 16 after a minute without input (now also on the charger), and 22 of the 64 sleeps since 19 Dec were started by its idle timer. Both readings of such a sleep could have been 16. So the first one is taken again by the check that the sleep hook runs 8 s after every wake (`x2-awake-log light`); the later one counts. No polling and no new timer. The last value is still 16 when the tablet was idle before the sleep, which is what the screen showed then.
+- Tests: `awake-log/test_x2_awake_log.py`, 9; ten deliberate faults all caught (one only after the test looked at the rest of the line too). All 106 tests of the repository pass; the hook's and these pass in the tablet's own shell.
+- Trial on the tablet with files of its own: `... cluster=90% backlight=16>16 vnc=on nightlight=off` (screen idle).
+- Installed 06:10Z: `/usr/local/sbin/x2-awake-log` and the sleep hook, equal to the repository's. Backup: `/home/agent/x2-setup/backup/20261223-awake-screen`.
+- Owner's test, pass (three sleeps by the power button, the screen made brighter, then darker): 06:13:07Z `backlight=16>1200`, 06:14:59Z `backlight=1200>1`. In the first period the screen had dimmed by itself before the button was pressed: the press lights it again before the sleep, so the value is the one in use. The awake line of the sleep before (06:11Z) has no `backlight`, as meant: its snapshot was from before the change.
+- The list of sleeps in `x2-settings` still reads the log (tried with a copy of the program: 256 sleeps, the last three right).
+- Not seen yet: a sleep begun by the idle timer (on battery only). **W3 done.**

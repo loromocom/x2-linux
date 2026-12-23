@@ -8,13 +8,13 @@ Phases 0 to 6 are finished: Nura v26.12 runs from the internal storage, encrypte
 
 | Open | Waiting for |
 | --- | --- |
-| Fingerprint wakes with the lid closed; brightness in the log; access for daily use | The agent: see "Next work" below (W2 to W4). The firmware (W0) is back on slot A since 23 Dec |
+| Access for daily use | The agent: see "Next work" below (W4). The firmware (W0) is back on slot A since 23 Dec; no fingerprint wake with the lid closed (W2) and the brightness in the awake log (W3) since the same day |
 | Charge cap (W1, 22 Dec; back on the controller's own limit 23 Dec, W0) | Daily use shows the rest: on the charger it stops at 80% and starts again below 75%, also asleep; after a restart `x2-charge-cap status` says `State: ec`. Each change is in `journalctl -u x2-charge-cap`. If the firmware ever falls back to slot B, the tablet holds the cap itself while awake (`State: watcher`) |
 | The panel loses its connection to the session bus and goes on running (16 Dec; 22 Dec, 12:04Z; 23 Dec, 01:17Z): the tray freezes (battery, Wi-Fi), Ctrl+Esc and the bottom-edge swipe do nothing | Both times it was fetching the battery icon after a change; cause not known. Not the hibernation and not the firmware: the first loss is older than both. No loss in 20,000 changes in a separate test session. Since 23 Dec `x2-panel-check` (`setup-lxqt.sh` step 8m) starts the panel again about 10 s after a loss; tested with a connection cut on purpose. Daily use shows the rest: `journalctl --user -u x2-panel-check` has each restart |
 | A second display: works over a USB-C to HDMI adapter on both ports (16 Dec), with desk mode when the cover is closed | Nothing planned. Dock tested 16 Dec: picture, USB hub and wired network work; on one of the two ports the picture depends on which way up the plug is (contact), so the dock goes on the good port and the charger on the other. With two screens the rotation helper may misread the orientation (left until it shows). To test with a second screen attached: a long-press right-click, to see on which screen the menu opens; since 17 Dec the pointer is placed as a fraction of the whole desktop, so it is expected to land wrong |
 | Sleep draw with the cover unpowered (built 17 Dec, four handling tests passed) | First figure, 18 Dec: 13.8 mA over 61 min with the cover attached (`cover=off`), against 12.7 mA detached and 16 to 22 mA powered: about 10 days of standby in place of 6.4 to 8.6. One sleep each for the first two; an overnight sleep with the cover attached would firm it up (the long sleeps of 18 Dec were with the cover detached). Answered 22 Dec: five sleeps of 6 to 14.7 h with the cover attached and unpowered, 12.0 to 12.9 mA, about 10.5 days from full. Done |
 | One sleep at 21.6 mA and one at 18.4 mA with the cover attached (17 Dec), against the usual 16 | More sleeps; every sleep now has a `sleep-state` line (cover, lid, Bluetooth, time since the last wake) to set beside its drain |
-| Wakes with the cover closed that nobody asked for (twice on 16 Dec) | It came back on 19 and 21 Dec: the fingerprint reader (three times) and the keyboard controller (21 Dec, twice, cause not known). The reader is W2 in "Next work" |
+| Wakes with the cover closed that nobody asked for (twice on 16 Dec) | It came back on 19 and 21 Dec: the fingerprint reader (three times) and the keyboard controller (21 Dec, twice, cause not known). The reader stays off with the lid closed since 23 Dec (W2); left: a tablet that fell asleep open and was closed afterwards can be woken by it once. The keyboard controller is open |
 | Pen charger: a docked pen costs about 70 mA asleep (85 mA against 13.8), and the charger cannot be switched off by ordinary means | Your decision (parked 18 Dec). The one route left, the chip's update mode, could leave the pen unable to charge until its firmware is rewritten. Findings and options in `pen-charger.md`. Measured 18 Dec: a docked pen that is full costs nothing measurable; each docking costs about 23 mAh (0.7%, some 20 min of charging), so the pen can stay docked. Docking or removing it wakes the tablet unless the lid is closed (tried). On hold by your word (18 Dec): a rule that sends the tablet straight back to sleep after a wake caused only by the pen |
 | What Bluetooth off while asleep saves (built 18 Dec, your tests passed) | A clean sleep still owed: an hour or more on battery, pen off the dock throughout. The only two long `bt=off-for-sleep` sleeps so far (18 Dec, cover detached) each held a pen docking; taking the two together gives about 13.0 mA without the pen, against 12.7 mA for the one detached sleep with Bluetooth on: no saving visible, and none above about 1 mA can be hidden in it |
 | Switches in Tablet settings (built 18 Dec): remote access (SSH), passwordless sudo for the setup account `agent`, microphone. All three are on now | Your tests: each switch once (SSH off and on; sudo off, then on with the password); the microphone off, a recording tried, a restart, still off, then on. For daily use: SSH and sudo off. The SSH service takes logins by key only since 19 Dec (`/etc/ssh/sshd_config.d/40-x2-keys-only.conf`); before, it took the password of `user` too |
@@ -40,7 +40,7 @@ Phases 0 to 6 are finished: Nura v26.12 runs from the internal storage, encrypte
 
 ## Next work: brief for the agent (22 Dec 2026)
 
-Findings and figures behind this are in `log.md`, 22 Dec, "Battery figures, the charge cap and the firmware slot". W1 to W4 are approved by the owner (22 Dec). W0 got its own yes on 23 Dec. W0 and W1 are done; W2 to W4 are open.
+Findings and figures behind this are in `log.md`, 22 Dec, "Battery figures, the charge cap and the firmware slot". W1 to W4 are approved by the owner (22 Dec). W0 got its own yes on 23 Dec. W0 to W3 are done; W4 is open.
 
 For all of them: the rules in `AGENTS.md` hold (say what and why first, back up each file to `/home/agent/x2-setup/backup/<date>-<name>` before editing it, stop after a step has failed twice). Change the setup scripts in the repository and the tablet together, so a replay gives the same result. One item at a time, each with its log entry. Start with `sudo -n true`; if it fails, ask the owner to switch passwordless sudo on.
 
@@ -84,7 +84,7 @@ Checked 23 Dec on the tablet: at 94%, with the battery asking for 2.09 A, a hold
 
 Left, in daily use: `systemctl show x2-charge-cap -p NRestarts` is 0 after a restart of the tablet; on the charger the battery stops at 80% (`Not charging`, 0 mA) and starts again below 75%.
 
-### W2. No fingerprint wake with the lid closed
+### W2. No fingerprint wake with the lid closed (done 23 Dec)
 
 Fault: on 21 Dec at 08:33Z and 08:42Z the reader woke the tablet with the lid closed (`spi10.0`, `fp_wake=nomatch`), as on 19 Dec.
 
@@ -92,7 +92,9 @@ In the sleep hook (`setup-hardware.sh` step 3, the `fpmode match` line): if `/ru
 
 Done when (owner's hands, SSH closed): asleep with the lid closed, touching the reader does nothing, and opening the lid then one touch unlocks; asleep with the lid open, one touch wakes and unlocks as before.
 
-### W3. Brightness in the awake log
+### W3. Brightness in the awake log (done 23 Dec)
+
+Built with one difference from the text below: the first value is read 8 s after the wake, by the check that runs then anyway, because LXQt's idle dimming (to 16) is often still on at the wake itself. A sleep that LXQt's idle timer began ends in 16 for the same reason; the power button lights a dimmed screen again before the sleep, so there the value is the one in use.
 
 In `x2-awake-log` (`setup-hardware.sh` step 3): the `awake` line gets `backlight=<at the wake>><at the sleep>` (raw, out of 1600), from `/sys/class/backlight/*/brightness`, plus `vnc=on|off` (is `wayvnc` running) and `nightlight=on|off` if it can be read without starting anything. Two readings only, no polling: a change in between is not seen. Add the fields at the end of the line and check that the list of sleeps in `settings/x2-settings` still reads it. The snapshot in `/run` from before the change has no such value: leave the field out then.
 
