@@ -949,8 +949,10 @@ fi
 echo "== 9. trackpad and touchscreen gestures (x2-gestures)"
 # labwc 0.20 has no gesture bindings. This service reads the trackpad's
 # three- and four-finger gestures from libinput and presses keys on a virtual
-# keyboard: Alt-Tab steps for window switching, and XF86Launch2, which
-# setup-lxqt.sh binds to x2-launcher. It also reads the touchscreen: one finger
+# keyboard: Ctrl+Alt+Left or Right for the other desktop and Ctrl+Alt+Tab for
+# the window switcher over both (bound in the rc.xml of setup-lxqt.sh),
+# Alt-Tab steps for window switching, and XF86Launch2,
+# which setup-lxqt.sh binds to x2-launcher. It also reads the touchscreen: one finger
 # up from the bottom edge opens the window switcher, and a tap outside the
 # switcher or the launcher closes it. A finger or the pen held still sends a
 # right-click (step 8). Root, because it reads input devices and creates two;
@@ -964,11 +966,21 @@ libinput and answers with key presses from a virtual keyboard:
 
   3 fingers left/right   step through the windows (Alt held, Tab per step);
                          lifting the fingers picks the highlighted window
-  3 fingers up           open the window switcher and leave it open: pick with
-                         a tap or click, or swipe left/right; it closes by
-                         itself after a few seconds
-  3 fingers down         close the switcher without switching
+  3 fingers up           open the window switcher and leave it open, the
+                         window in front highlighted: pick with a tap or
+                         click, or swipe left/right (3 or 4 fingers; lifting
+                         picks); it closes by itself after a few seconds
+  4 fingers up           the same with the windows of both desktops
+                         (Ctrl+Alt+Tab, which labwc's rc.xml binds)
+  3 or 4 fingers down    close the switcher without switching
+  4 fingers left/right   the other desktop, once per swipe (Ctrl+Alt+Right or
+                         Left, which labwc's rc.xml binds). The picture
+                         follows the fingers: fingers to the left bring the
+                         desktop on the right. With the window switcher open:
+                         step through its windows, as with 3 fingers
   4 fingers pinch/spread XF86Launch2, bound in labwc's rc.xml to x2-launcher
+                         (opens the launcher, or closes it; to close it a
+                         small pinch or spread is enough)
 
 and on the touchscreen:
 
@@ -1001,10 +1013,24 @@ PAD = "Google Inc. Hammer"   # name of the keyboard cover's input devices
 # and not speed. Measured 2026-12-16: a swipe across most of this trackpad is
 # 320 to 450 units sideways and 300 to 500 units up or down.
 START = 300.0         # sideways movement before a swipe counts
+START_4 = 120.0       # the same with four fingers, which have about half the
+                      # room: the pad is 104 mm wide and four fingers side by
+                      # side take most of it. With 300, many swipes ended
+                      # before they counted (2026-12-23)
 STEP = 700.0          # further sideways movement per window step
+STEP_4 = 280.0        # the same with four fingers, in proportion
+                      # (STEP * START_4 / START)
 START_V = 120.0       # up or down movement before a swipe counts
+START_V_4 = 90.0      # the same with four fingers (2026-12-23: 19 such swipes
+                      # moved 101 to 274; a hand only laid down, under 40)
 PINCH_IN, PINCH_OUT = 0.75, 1.30   # scale at the end of a pinch that counts
-OVERVIEW_OPEN = 6.0   # seconds the switcher stays open after 3 fingers up
+# With the launcher open, much less closes it. A spread from a hand laid down
+# in its usual way cannot reach 1.30 on a pad 104 mm wide: on 2026-12-23 such
+# spreads ended at 0.93 to 1.30, the hand moving 50 to 175 units. Only a hand
+# that just lies there (scale within EASY_SCALE of 1 and moved less than
+# EASY_MOVE) is left alone.
+EASY_SCALE, EASY_MOVE = 0.05, 40.0
+OVERVIEW_OPEN = 6.0   # seconds the switcher stays open after a swipe up
 SCREEN = "gt7375p"    # name prefix of the touchscreen
 EDGE_MM = 8.0         # a bottom-edge swipe starts this close to the edge
 SWIPE_MM = 15.0       # ... travels at least this far up
@@ -1042,6 +1068,7 @@ ABS_MT_TRACKING_ID = 0x39
 BTN_TOOL_PEN, BTN_TOUCH = 0x140, 0x14a
 EVIOCGABS = 0x80184540
 KEY_ESC, KEY_TAB, KEY_LEFTSHIFT, KEY_LEFTALT, KEY_PROG2 = 1, 15, 42, 56, 149
+KEY_LEFTCTRL, KEY_LEFT, KEY_RIGHT = 29, 105, 106
 BTN_TOOL_FINGER = 0x145
 KEY_SCALE = 120       # the tasks key of the keyboard cover (5th, top row)
 KEY_PROG3, KEY_PROG4 = 202, 203
@@ -1050,7 +1077,8 @@ POWER_HOLD = 0.8      # seconds: held this long, the power button opens the
                       # power menu; let go sooner, it suspends
 NAMES = {KEY_ESC: "Esc", KEY_TAB: "Tab", KEY_LEFTSHIFT: "Shift",
          KEY_LEFTALT: "Alt", KEY_PROG2: "Launch2",
-         KEY_PROG3: "Launch3", KEY_PROG4: "Launch4"}
+         KEY_PROG3: "Launch3", KEY_PROG4: "Launch4",
+         KEY_LEFTCTRL: "Ctrl", KEY_LEFT: "Left", KEY_RIGHT: "Right"}
 EVENT = struct.Struct("llHHi")
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 UI_DEV_SETUP, UI_DEV_CREATE = 0x405C5503, 0x5501
@@ -1298,16 +1326,17 @@ class Keyboard:
         fcntl.ioctl(self.fd, UI_DEV_CREATE)
         time.sleep(0.5)   # give the compositor time to pick the device up
 
-    def key(self, code, value):
+    def key(self, code, value, pause=0.012):
         os.write(self.fd, EVENT.pack(0, 0, EV_KEY, code, value))
         os.write(self.fd, EVENT.pack(0, 0, EV_SYN, 0, 0))
-        time.sleep(0.012)
+        if pause:
+            time.sleep(pause)
 
 
 class PrintKeyboard:
     """Stand-in for 'x2-gestures test': prints instead of pressing."""
 
-    def key(self, code, value):
+    def key(self, code, value, pause=0.0):
         print(f"  key {NAMES[code]} {'down' if value else 'up'}")
 
 
@@ -1317,6 +1346,7 @@ class Engine:
     def __init__(self, kbd):
         self.kbd = kbd
         self.alt = False          # Alt is held: labwc's switcher is open
+        self.wide = False         # ... with the windows of both desktops
         self.deadline = None      # when an open switcher is closed again
         self.fingers = 0
         self.dx = self.dy = 0.0
@@ -1339,6 +1369,54 @@ class Engine:
             if n < 0:
                 self.kbd.key(KEY_LEFTSHIFT, 0)
 
+    def sideways(self, start, step):
+        """Fingers have moved sideways, for the switcher: the highlight goes
+        on by one window when the travel passes start, and by one more for
+        each further step; back again when the fingers come back."""
+        want = 0
+        if abs(self.dx) > start:
+            want = 1 + int((abs(self.dx) - start) / step)
+            want = want if self.dx > 0 else -want
+        if want != self.steps:
+            self.step(want - self.steps)
+            self.steps = want
+            self.deadline = None
+
+    def overview(self, wide):
+        """Open the switcher to stay open, with the window in front
+        highlighted. labwc's switcher begins on the next window, which is
+        right for Alt+Tab; in a switcher opened to look, the highlight then
+        reads as "this is where I am" (2026-12-23), and a sideways swipe went
+        on from there. So: open it and go one step back, with no pauses
+        between these keys, so that no picture of the next window is drawn
+        in between. wide: the windows of both desktops, Ctrl+Alt+Tab, which
+        labwc's rc.xml binds (setup-lxqt.sh); Ctrl goes up again at once.
+        Alt stays down and keeps the switcher open, as in step(), and Alt+Tab
+        steps through it."""
+        self.kbd.key(KEY_LEFTALT, 1)
+        if wide:
+            self.kbd.key(KEY_LEFTCTRL, 1)
+        self.kbd.key(KEY_TAB, 1, 0)
+        self.kbd.key(KEY_TAB, 0, 0)
+        if wide:
+            self.kbd.key(KEY_LEFTCTRL, 0, 0)
+        self.kbd.key(KEY_LEFTSHIFT, 1, 0)
+        self.kbd.key(KEY_TAB, 1, 0)
+        self.kbd.key(KEY_TAB, 0, 0)
+        self.kbd.key(KEY_LEFTSHIFT, 0)
+        self.alt = True
+        self.wide = wide
+        self.deadline = time.monotonic() + OVERVIEW_OPEN
+
+    def desktop(self, right):
+        """To the desktop on the right, or on the left. labwc does it: its
+        rc.xml binds Ctrl+Alt+Right and Left (setup-lxqt.sh)."""
+        self.kbd.key(KEY_LEFTCTRL, 1)
+        self.kbd.key(KEY_LEFTALT, 1)
+        self.tap(KEY_RIGHT if right else KEY_LEFT)
+        self.kbd.key(KEY_LEFTALT, 0)
+        self.kbd.key(KEY_LEFTCTRL, 0)
+
     def close(self, pick):
         """End the switcher: pick the highlighted window, or cancel."""
         if self.alt:
@@ -1346,7 +1424,25 @@ class Engine:
                 self.tap(KEY_ESC)
             self.kbd.key(KEY_LEFTALT, 0)
         self.alt = False
+        self.wide = False
         self.deadline = None
+
+    def updown(self, fingers):
+        """A swipe up or down has ended. Up: the switcher opens and stays,
+        with the windows of this desktop for three fingers and of both
+        desktops for four. Down: it closes."""
+        if self.dy < 0:
+            wide = fingers == 4
+            if self.alt and wide != self.wide:
+                self.close(False)     # the other list is open: start again
+            if not self.alt:
+                log(f"{fingers}-finger swipe up: switcher open"
+                    + (", both desktops" if wide else ""))
+                self.overview(wide)
+        else:
+            log(f"{fingers}-finger swipe down"
+                + (": switcher closed" if self.alt else ""))
+            self.close(False)
 
     def command(self, word):
         if word == "next":
@@ -1357,8 +1453,7 @@ class Engine:
             if self.alt:
                 self.close(False)
             else:
-                self.step(1)
-                self.deadline = time.monotonic() + OVERVIEW_OPEN
+                self.overview(False)
         elif word == "cancel":
             self.close(False)
         elif word == "launcher":
@@ -1457,36 +1552,75 @@ class Engine:
                 elif abs(self.dx) > START and abs(self.dx) > abs(self.dy):
                     self.axis = "h"
             if self.axis == "h":
-                want = 0
-                if abs(self.dx) > START:
-                    want = 1 + int((abs(self.dx) - START) / STEP)
-                    want = want if self.dx > 0 else -want
-                if want != self.steps:
-                    self.step(want - self.steps)
-                    self.steps = want
-                    self.deadline = None
+                self.sideways(START, STEP)
         elif kind == "GESTURE_SWIPE_END" and self.fingers == 3:
             if self.axis == "h":
                 log(f"3-finger swipe {'right' if self.dx > 0 else 'left'}: {self.steps:+d}")
                 self.close(True)
-            elif self.axis == "v" and self.dy < 0:
-                if not self.alt:
-                    log("3-finger swipe up: switcher open")
-                    self.step(1)
-                    self.deadline = time.monotonic() + OVERVIEW_OPEN
             elif self.axis == "v":
-                log("3-finger swipe down" + (": switcher closed" if self.alt else ""))
-                self.close(False)
+                self.updown(3)
+            self.fingers = 0
+        elif kind == "GESTURE_SWIPE_UPDATE" and self.fingers == 4:
+            # Up or down: as with three fingers. Sideways with the switcher
+            # open: through its windows, as with three fingers (closing it
+            # and changing desktop showed the preview, the old picture and
+            # the new one in a row, seen 2026-12-23). Otherwise to the other
+            # desktop, once per swipe; the picture follows the fingers:
+            # fingers to the left bring the desktop on the right.
+            c = COORDS.search(rest)
+            if c and self.axis in (None, "h"):
+                self.dx += float(c.group(1))
+                self.dy += float(c.group(2))
+                if self.axis is None:
+                    if (abs(self.dy) > START_V_4
+                            and abs(self.dy) > 2 * abs(self.dx)):
+                        self.axis = "v"
+                    elif abs(self.dx) > START_4 and abs(self.dx) > abs(self.dy):
+                        self.axis = "h" if self.alt else "d"
+                        if self.axis == "d":
+                            right = self.dx < 0
+                            log(f"4-finger swipe {'left' if right else 'right'}: the "
+                                f"desktop on the {'right' if right else 'left'}")
+                            self.desktop(right)
+                if self.axis == "h":
+                    self.sideways(START_4, STEP_4)
+        elif kind == "GESTURE_SWIPE_END" and self.fingers == 4:
+            if self.axis == "h":
+                log(f"4-finger swipe {'right' if self.dx > 0 else 'left'}: "
+                    f"{self.steps:+d}")
+                self.close(True)
+            elif self.axis == "v":
+                self.updown(4)
+            elif self.axis is None:
+                # Said, so that the distances can be set by what swipes are.
+                log(f"4-finger swipe, moved {self.dx:+.0f}/{self.dy:+.0f}: "
+                    "too short or not straight, nothing")
             self.fingers = 0
         elif kind == "GESTURE_PINCH_UPDATE" and self.fingers == 4:
             s = SCALE.search(rest)
             if s:
                 self.scale = float(s.group(1))
+            c = COORDS.search(rest)
+            if c:
+                self.dx += float(c.group(1))
+                self.dy += float(c.group(2))
         elif kind == "GESTURE_PINCH_END" and self.fingers == 4:
+            what = (f"4-finger pinch (scale {self.scale:.2f}, moved "
+                    f"{self.dx:+.0f}/{self.dy:+.0f})")
             if self.scale < PINCH_IN or self.scale > PINCH_OUT:
                 log(f"4-finger pinch (scale {self.scale:.2f}): launcher")
                 self.close(False)
                 self.tap(KEY_PROG2)
+            elif ((abs(self.scale - 1.0) > EASY_SCALE
+                   or max(abs(self.dx), abs(self.dy)) > EASY_MOVE)
+                  and pids_of(LAUNCHER, 0.0)):
+                # The launcher is open: x2-launcher's second call closes it.
+                log(what + ": launcher closed")
+                self.close(False)
+                self.tap(KEY_PROG2)
+            else:
+                # Said too: a swipe that libinput took for a pinch shows here.
+                log(what + ": nothing")
             self.fingers = 0
 
 
