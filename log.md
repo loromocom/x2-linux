@@ -2454,3 +2454,167 @@ Owner's yes to the build packages and the test. Nothing installed, the owner's s
 
 - Because the set is emptied before each sleep, a wake on another network starts closed. That order (asleep on a marked network, awake on an unmarked one) was not tried itself. On the unmarked network the firewall's set was read, not the port tried from a computer there; an unmarked Wi-Fi was tried from outside right after the installation (closed).
 - Not tried: a cable network, and taking a mark away with the switch (both only in the automated tests). **W4 part 1 done**; part 2, the switches for passwordless sudo and remote access, is the owner's.
+
+### The look, second round: LXQt's own parts, desktop labels, the tabs of Tablet settings, scroll bars (23 Dec, 07:44Z to 08:26Z)
+
+Asked for: a run through the look for what still stands out, the cheap and often-seen things first. Built and tried first in a test desktop of the `agent` account (headless labwc at the screen's size and scale, copies of the desktop configuration, the installed programs); **installed 08:25Z** (below).
+
+- Found, dark look, photographed: Qt programs, GTK 3 and 4, the launcher, notifications and labwc's menus agree. What stood out is all drawn from the LXQt theme, where only the panel itself had been restyled: the start menu, the panel's own menu and the tray icons' menus, calendar, volume popup, tooltips and the power menu were still the packaged Leech theme's black with a navy highlight and 22 px rows.
+- `look/lxqt-panel-look.qss` and `look/lxqt-leave-look.qss`: blocks that `look/install-look.sh` puts at the end of the theme's `lxqt-panel.qss` and `lxqt-leave.qss`, as it does for the notifications: the look's greys (`#2e2e32`, border `#46464b`), the accent blue for the chosen row, 30 px menu rows, thin scroll bars without arrows. `look/x2-lxqt-light.py` makes the light twin from them as before (47 files). The installer then moves `__theme_updated__` in `lxqt.conf`, at which running parts read the theme again.
+  - Start menu: 30 px icons in 46 px rows for programs (were 16 and 34), 22 and 32 for the categories, a rounded search field. Its height is the menu's own business (at least 500, more until the categories fit): the eight favourites now fill about three quarters of the list in place of about half, and the window is about 578 high in place of 635. A name too long for the list is cut short, without a bar to push it sideways.
+  - Two things take a picture, not a colour: a menu entry's check box (the packaged picture is a black square on the new ground) and the power menu's list (it takes its ground from a picture only, as the packaged theme notes). `look/lxqt-assets/*.svg`, copied into the theme's `assets`; the light twin turns their colours as well.
+- Panel: the plugin list without the desktop switcher (one desktop: a lone "1") and without the quick-launch area while nothing is in it ("Drop application icons here"). `panel/x2-shelf.py`: `plugins()`, part of the whole run, and `x2-shelf.py plugins` for only this. The list is the user's, or else the system's default. "Manage Widgets" in the panel's menu puts either back.
+- Desktop: the icon labels were in "Sans 11", the file manager's own default. `install-look.sh` sets the family and the size of LXQt's font (Manrope 10; first the family only, the size after the owner's look at the list). The desktop program writes its settings file itself when it ends, so the installer stops it through LXQt's session for the edit and starts it again. File manager windows are the same program and would close with it: while one is open (`wlrctl toplevel list`) the installer leaves the labels and says so.
+- Tablet settings: the tabs' names were at three quarters of the text size (libadwaita's narrow view switcher), 4 px under the title bar and 28 px above the first group. Now the names are at the rows' size under 20 px pictures, with about the same room above and below (own CSS in `settings/x2-settings`). Three tab pictures were coloured ones among line drawings, because the icon theme has no `video-display-symbolic`, `battery-symbolic` and `dialog-information-symbolic`; now `computer-symbolic`, `battery-full-symbolic`, `help-about-symbolic`, which breeze and Adwaita both have.
+- Tried in the test desktop, dark and light, photographed: desktop, start menu (favourites, all programs, search), the panel's menu, the notification icon's menu, calendar, volume popup, removable-media popup, tooltip, power menu, Tablet settings. No style sheet warning from the panel. After four replays of the installer's user part: one block per theme file, the labels' font set, `plugins=fancymenu, taskbar, statusnotifier, tray, mount, volume, worldclock, showdesktop`. The stop and start of the desktop program through LXQt's session did not run there (no LXQt session in the test desktop); the names it uses are the installed ones (`lxqt-desktop.desktop`).
+- Tests: `panel/test_x2_shelf_plugins.py`, 11; nine deliberate faults all caught (one only after a test with several system folders was added). All 146 tests of the repository pass.
+- Seen and left: "Lock screen" in the power menu and the show-desktop and removable-media buttons have coloured pictures (the icon theme's); in the light look the picture of the chosen category in the start menu is pale; a search result without an icon stands out of line; weekend dates in the calendar are red; `lxqt.conf` still has a `[Palette]` from before the look.
+- Owner on the list of changes (08:10Z): the desktop's labels look big; auto-hide may be turned on (`panel.conf` on the tablet had `hidable=false`, a whole run of `x2-shelf.py` sets `true`); the scroll bar of the terminal and of the file manager is too narrow to land on, Mousepad's is right.
+- Scroll bars, measured in the test desktop in the screen's own pixels (scale 1.75) with the pointer on the bar: Mousepad (GTK 3) a grip of 14; terminal and file manager (Kvantum) nothing until the pointer is on the bar, then a grip of 8 in a bar of 21. Now `scroll_width` 20 (was 12) and the slider's frame 10 (was 6) in both Kvantum themes: a grip of 13 in a bar of 35. The width alone (16, frame 6) drew the slider hollow with a grip mark: the slider has no interior, so its frame has to grow with the width. The start menu's bar, from our own block: a grip of 8 in a bar of 14 logical (was 6 in 10), measured 14. Qt programs take the theme when they start.
+- Found while trying the labels' paths in the test desktop, where no LXQt session runs: a failed `stopModule` ended the installer without a word (`set -e`); now it goes on and says that the desktop program could not be stopped. Three paths tried: a file manager window open (labels left, said so), none open and no session (left, said so), desktop program not running (set).
+- **Installed 08:25Z** in the owner's account: the lines of `install-look.sh` for this round (theme blocks and pictures, light twin, stamp, Kvantum themes, the labels' font), `x2-shelf.py plugins` and `hidable=true` with the panel stopped through LXQt's session, and `/usr/local/bin/x2-settings`. Before it the installed Kvantum themes and `x2-settings` were equal to the repository's last commit (checksums), so nothing changed by hand was written over. At 08:20Z a file manager window was open, at the installation none, so the labels were set too.
+- After it: one block in each of the four theme files (`x2-dark`, `x2-light`), 47 files in `x2-light`, `plugins=fancymenu, taskbar, statusnotifier, tray, mount, volume, worldclock, showdesktop`, `hidable=true`, `Font="Manrope,10,…"`, `scroll_width=20`; panel and desktop program started again 08:24:59Z and running; `x2-panel-check` did not act. Backup: `/home/agent/x2-setup/backup/20261223-look2` (8 files).
+- Owner's look owed: start menu, a tray menu, the power menu, the tabs of Tablet settings, the desktop's labels, the scroll bar in a terminal and a file manager window opened after 08:25Z, the panel hiding itself; the light look once.
+- On the tablet: `/home/agent/x2-setup/look2` (test home, staged files equal to the repository's, pictures), kept until the look is closed.
+
+### Tablet settings: headings in the tabs (23 Dec, 08:30Z to 08:36Z)
+
+- Asked for: a cheap grouping of the lists. Each tab was one flat list, and the rows about one thing stood among others: screen sharing between the remote-access switches, sleep on four tabs.
+- `settings/x2-settings`: a new kind of entry in the row list, `("group", "", title)`: a heading in the window, with the rows after it under it (an `Adw.PreferencesGroup` of their own). A tab's first rows have none: the tab's name is their heading. `show` prints a heading as `[Title]`; `do` passes over them.
+
+| Tab | First rows | Under headings |
+|---|---|---|
+| Screen | Brightness, Sun mode | Night light (switch, Dim, Warmth); Display (60 Hz refresh, Rotation lock, Dark look) |
+| Power | Battery, Charge limit | Sleep (Sleep, Hibernate, No idle sleep for an hour, Idle times, Sleep again after a wake nobody answers); While asleep (keyboard unpowered, Bluetooth off); Past sleeps (Last wake, Sleeps and what each drew) |
+| Lock | Lock the screen | Unlocking (fingerprint, one touch wakes and unlocks, tap passcode) |
+| Devices | Keyboard, Pen, Microphone | Wi-Fi (switch, networks); Bluetooth (switch, devices) |
+| Setup | Remote access (SSH), Passwordless sudo | Screen sharing (switch, this network, 720p, password) |
+| Help | System | Restart (touch gestures, on-screen keyboard); Logs (sleep log, lock log) |
+
+- Moved: "Idle times" from Screen to Power; "Last wake" and "Sleeps and what each drew" from Help to Power. The 41 rows and their IDs are those of the last commit (compared), so `x2-settings do ID` is as before.
+- Tried in the test desktop: all six tabs photographed, `show`, `do` with an unknown and with an empty ID (both "no row called").
+- A caution from the pictures: for them the test screen was made taller, and the first clicks, sized for the old height, landed on the Brightness slider in place of the tabs. The backlight stayed at 16, because the `agent` account cannot write it. The window's rows act on the real tablet whichever desktop shows the window, so in a test it is not to be clicked: the tabs were then opened one by one with `X2_SETTINGS_TAB`. Now a line in `AGENTS.md`.
+- Installed 08:35Z: `/usr/local/bin/x2-settings`, equal to the repository's. Backup: `/home/agent/x2-setup/backup/20261223-settings-groups`. `x2-settings show` as the owner's account: 11 headings.
+- Owner's look owed. The Power tab is now longer than the window: "Past sleeps" is reached by scrolling.
+
+### Desktop switcher and quick launch back, two desktops (23 Dec, 08:40Z to 08:57Z)
+
+- Owner: the switcher and the quick-launch area, taken out of the panel at 08:25Z, are wanted back; two desktops, so that the switcher has a use; and a way to put a program on quick launch from the start menu.
+- Taken out of the repository again: the part of `panel/x2-shelf.py` that shortened the plugin list (and its mode `plugins`), with its 11 tests. The script is the last commit's again, plus one rule (below).
+- Two desktops: `<desktops number="2" />` in the `rc.xml` that `setup-lxqt.sh` writes, and four key bindings: Ctrl+Alt+Left and Right (`GoToDesktop`, wrapping), the same with Shift (`SendToDesktop`, the window in front goes along and the view follows).
+- `panel/x2-shelf.py`: the switcher's button for the desktop in view gets the mark of the program in front (`#DesktopSwitch QToolButton:on`). Without it the two numbers looked alike.
+- Tried in the test desktop (photographs): the mark at the start; a click on "2" and on "1"; the keys, and the mark follows them; a window sent over with the keys; labwc's window menu (the icon in the title bar) has "Workspace" with both desktops and "Always on Visible Workspace"; the task bar shows the windows of both desktops, and a click on one that is elsewhere goes there.
+- A test trap: at first a click on the switcher did nothing and the mark did not follow the keys. The protocol trace (`WAYLAND_DEBUG=1`) showed `commit` without `activate`: the switcher looks its screen up by the name in `panel.conf` (`screen-name`), and the test home carried the tablet's name while the test screen is `HEADLESS-1`. With the name set for the test, all of the above passed. On the tablet the name in `panel.conf` and the screen's are the same.
+- Quick launch from the start menu, as the panel is: a drag with the pointer from the start menu onto the quick-launch area adds the program (tried twice in the test desktop: onto the empty area and onto an icon; `panel.conf` then lists both). The icon's own menu has "Remove from quicklaunch" and "Move left/right". The start menu's own menu (right-click, long press) has "Add to desktop", "Copy" and the favourites entry, nothing for quick launch.
+- Not possible by finger, as far as can be told from here: labwc starts a drag only from a pointer press (its message "wrong source for drag request", seen in the log of 17 Dec, is that refusal). **Open, owner's word:** an entry "Add to quick launch" in the start menu's menu would need `panel/edit.sh` and a new build of the panel; the last build took a folder of 4.2 GB for its duration.
+- Installed 08:55Z, as the owner's account: `plugins=` line taken out of `panel.conf` (there was none before 08:25Z; the system's list has both parts), panel stopped and started through LXQt's session; the bindings and `<desktops>` into `rc.xml` at the places the setup script writes them, labwc asked to read it (same process as before); the rule into the theme file, light twin made anew. Both theme files are byte for byte what the scripts give in the test home. Backup: `/home/agent/x2-setup/backup/20261223-desktops` (5 files).
+- Checked after: labwc reports two desktops ("Workspace 1" in view) over `ext-workspace-v1`; the panel answers on the session bus; `x2-panel-check` active. Repository tests: 135 pass (the 11 taken out are the difference to 146).
+- Owner's look owed: the two parts in the panel, a change of desktop by switcher and keys, a window sent over, a drag onto quick launch.
+- Owner on the menu entry "Add to quick launch" (09:00Z): left out for now. No build of the panel; the drag with the pointer stays the way.
+
+### Three fingers sideways: the other desktop (23 Dec, 09:05Z to 09:10Z)
+
+- Owner's idea: three fingers sideways on the trackpad change desktop, as three fingers up already open the window switcher.
+- `x2-gestures` (`setup-hardware.sh`, step 9): a three-finger swipe sideways presses Ctrl+Alt+Right or Left on the virtual keyboard, once per swipe, however long the swipe; labwc's `rc.xml` binds the keys since this morning. Fingers to the left give the desktop on the right (the picture follows the fingers). Same distance as before, 300 units, before a swipe counts. The virtual keyboard gets three more keys (Ctrl, Left, Right).
+- Kept: while the window switcher is open (three fingers up, or the tasks key), a sideways swipe steps through its windows and lifting picks one. Gone: stepping through windows by a sideways swipe alone.
+- Tried with made-up gesture lines (`x2-gestures test`), old script against new:
+
+| Swipe | Before | Now |
+|---|---|---|
+| Left, 330 units | Alt, Shift+Tab, Alt up | Ctrl+Alt+Right, once |
+| Right, 330 units | Alt, Tab, Alt up | Ctrl+Alt+Left, once |
+| Left, 1100 units | two steps | Ctrl+Alt+Right, once |
+| Up, then right (330 and 1100), lift | one and two steps, picked | the same |
+| Up, then down | switcher closed | the same |
+| Short (200), diagonal, two or four fingers | nothing | nothing |
+| Four-finger pinch | launcher | the same |
+
+- keyd's map on the tablet has nothing for Left or Right with Ctrl and Alt held, so the chord reaches labwc as it is.
+- Installed 09:09Z: `/usr/local/sbin/x2-gestures` (the one in use was the repository's, by checksum), service restarted and active, no error in its lines, the virtual keyboard has the new keys. Backup: `/home/agent/x2-setup/backup/20261223-gesture-desktops`.
+- Not tried from here: the swipe itself needs fingers on the trackpad. Owner's test owed: a swipe each way; up, sideways, lift. If the swipe should be shorter than the window steps were, it is one number (`START`).
+
+### The desktop swipe moves to four fingers (23 Dec, 09:15Z to 09:20Z)
+
+- Owner: four fingers for the desktops; three stay with the windows.
+- `x2-gestures`: a four-finger swipe sideways presses Ctrl+Alt+Right or Left, once per swipe, direction and distance as in the entry above. An open window switcher is closed first, because labwc runs no bindings while it is open. The three-finger part is the last commit's again: sideways steps through the windows, and lifting picks one.
+- Tried with made-up gesture lines, the committed script against the new one: the five three-finger cases and the four-finger pinch (0.5 and 0.9) give the same keys; four fingers left, right and a long one give one chord each; four fingers short, up or diagonal give nothing; three up, then four sideways: Esc, Alt up, then the chord.
+- Installed 09:19Z, service restarted and active, no error in its lines. Backup folder as above: `x2-gestures` is the script before today, `x2-gestures.three-finger-desktops` the one of 09:09Z.
+- Not tried from here, owner's test owed: the four-finger swipe each way on the trackpad, and that libinput keeps it apart from the four-finger pinch (both start with four fingers down).
+
+### The four-finger swipe gets its own distance (23 Dec, 09:25Z to 09:28Z)
+
+- Owner: the four-finger swipe works only some of the time; the three-finger one is more reliable.
+- The service's lines, 09:21Z to 09:24Z: 54 four-finger swipes acted on (29 left, 25 right), with runs of up to eight in one direction a second apart; between them two three-finger steps (probably a fourth finger that the pad did not count); at the end four pinches, all taken as pinches. A swipe that did not count left no line.
+- Likely cause, reasoned from the pad's size and not measured: `libinput list-devices` gives 104 x 58 mm. Four fingers side by side take most of the width and leave about half the sideways room of three. The distance was the three-finger one, 300 units, measured on 16 Dec as most of the pad's width for three fingers.
+- `x2-gestures`: `START_4 = 120` for the four-finger swipe. A four-finger swipe that does not count now says how far it moved, and so does a four-finger pinch that does not count (a swipe that libinput took for a pinch would show there). The three-finger part and the pinch are unchanged.
+- Tried with made-up lines against the committed script: the three-finger cases and the pinches give the same keys; four fingers at 130, 330 and 1100 units give one chord each; 100 units, upward and diagonal give the new line and no key.
+- Installed 09:27Z, service restarted and active, no error. Backup, same folder: `x2-gestures.four-fingers-300`.
+- Owner's test owed. The 120 is reasoned, not measured: after the next tries the lines of the misses give the numbers.
+
+### Four-finger swipe confirmed (23 Dec, 09:28Z to 09:32Z)
+
+- Owner: it worked on every attempt.
+- The service's lines for the same minutes agree: 14 four-finger swipes sideways, each acted on once (7 each way). Of the 25 four-finger swipes that did not count, none was a sideways one that fell short: 19 went up or down (no gesture is bound there) and 6 moved less than 40 units. So `START_4 = 120` stays.
+- No pinch changed desktop and no sideways swipe opened the launcher. Three-finger swipes sideways and up after the change: as before.
+- Seen in the same lines, nothing changed for it (thresholds are those of 16 Dec):
+  - four-finger pinches inward all reached the launcher (14, scale 0.40 to 0.63);
+  - of those outward 5 did (1.31 to 1.63) and about 12 ended between 1.02 and 1.30, below the threshold, the hand moving 50 to 175 units to the right meanwhile. Whether those were spreads or sideways swipes that libinput took for pinches, the lines do not say.
+- Open: whether four fingers up should open the window switcher as three do, and whether the spread should need less.
+
+### Four fingers up and down; an easier close for the launcher (23 Dec, 09:35Z to 09:45Z)
+
+- Owner: a spread closes the launcher only when the fingers stay near the pad after the pinch, not after lifting the hand away and laying it down again; four fingers up should bring an overview of the desktops if there is one, otherwise the window switcher as three fingers do.
+- Overview of the desktops: none. `labwc --version`: 0.20.3; its `labwc-actions(5)` lists no such action, and no program for it is installed. The nearest thing is `NextWindow workspace="all"` (the default is `current`): the same switcher with the windows of every desktop. Not used; the bindings stay as they are.
+- Why the spread fell short: the launcher needs a scale above 1.30 at the end. A hand laid down in its usual way is already wide, and the pad is 104 mm, so the scale ended at 0.93 to 1.30 in the lines of 09:29Z to 09:31Z; right after a pinch the fingers are close together and the same spread gives 1.3 to 1.6.
+- `x2-gestures` (`setup-hardware.sh`, step 9):
+  - four fingers up or down: the same as three (`Engine.updown`), counted from 90 units (`START_V_4`; the 19 such swipes of this morning moved 101 to 274, a hand only laid down under 40);
+  - while the launcher runs (`pids_of(LAUNCHER)`), a four-finger pinch gesture closes it when its scale is more than 0.05 from 1 or the hand moved more than 40 units (`EASY_SCALE`, `EASY_MOVE`). Opening is unchanged (below 0.75, above 1.30).
+- `setup-lxqt.sh`: the comment at the Ctrl+Alt+Left/Right bindings now says that `x2-gestures` presses them. A comment only; the tablet's `rc.xml` gets it with the next replay.
+- Tried with made-up lines: the eight three-finger cases give the same keys as the last commit; four fingers up at 105 units and with three of this morning's real distances open the switcher, at 84 not; up then down closes it; up, then three fingers sideways steps and picks; up twice opens once; sideways and diagonal as before. Pinches with the launcher open (the check replaced in the test): 1.15, 0.93 with 174 units, 1.02 with 78 units and 0.90 close it, 1.04 with 2 units does not; with the launcher closed none of them does anything; 0.50 and 1.40 as before. The real check ran on the tablet in `x2-gestures test` (launcher closed: nothing).
+- Installed 09:44Z, service restarted and active, no error in its lines. Backup, same folder: `x2-gestures.four-fingers-120`.
+- Not tried from here, owner's test owed: four fingers up and down; pinch, hand away, back and spread. A spread that the pad reports as a four-finger swipe of under 40 units still does nothing (six such lines this morning).
+
+### Four fingers up: the windows of both desktops (23 Dec, 09:47Z to 09:53Z)
+
+- Owner: four fingers up show both desktops; three fingers up stay with the desktop in view.
+- `setup-lxqt.sh`, `rc.xml`: `C-A-Tab` is `NextWindow workspace="all"`, `C-A-S-Tab` is `PreviousWindow workspace="all"`. From the keyboard too. keyd's map has no line for Tab, and the gestures' virtual keyboard is not among keyd's devices.
+- `x2-gestures`: four fingers up press Alt, Ctrl, Tab and let Ctrl go (`Engine.both`). Alt stays down, so the rest is as with three fingers: open for 6 s, three fingers sideways step, a tap picks, down closes. If the switcher is open with the other list, it is closed and opened anew.
+- Test desktop (a terminal on desktop 1, an editor on desktop 2, keys sent with `wtype` in the order the service presses them), screenshots viewed:
+  - Alt+Tab on desktop 2 lists the one window there;
+  - Ctrl+Alt+Tab with Ctrl let go lists both;
+  - Alt+Tab after that steps within the same list, it does not begin a new one;
+  - letting Alt go on the window of the other desktop brings that desktop into view (`ws.py`: Workspace 1 in view);
+  - the one-desktop list, Esc and at once the other chord: both listed.
+- Made-up gesture lines: the three-finger cases as in the last commit; four up gives Alt, Ctrl, Tab, Ctrl up; then four or three down closes; then three sideways steps and picks; four up twice opens once; three up then four up, and the other way round, close and open anew; four sideways and the pinch as before.
+- Installed 09:52Z. The binding into the owner's `rc.xml` (dry run on a copy first: 22 keybinds, then 24, parses), labwc read it again (the same process). Then `/usr/local/sbin/x2-gestures`, service restarted and active, no error in its lines. Backups, same folder: `rc.xml`, `x2-gestures.four-up-same-list`.
+- Not tried from here, owner's test owed: four fingers up with a window on each desktop, and the pick of the one on the other desktop.
+
+### Four fingers sideways with the switcher open: one switch that looks like none (23 Dec, 10:00Z to 10:04Z)
+
+- Owner: sometimes a swipe ends where it began, after quick flickers; is one gesture switching more than once?
+- The service's lines of the whole morning: 103 desktop switches, each from a swipe of its own, no two closer than 0.7 s. Three times a swipe one way was followed by one the other way 0.7 to 0.8 s later (09:29Z twice, 09:35Z); none since.
+- Since 09:55Z nearly every sideways swipe came 0.7 to 3.6 s after four fingers up, so with the both-desktops switcher still open (32 up, 31 sideways, 3 switchers ended by a tap).
+- Reproduced in the test desktop (a window on each desktop, desktop 2 in view, keys in the service's order):
+  - with the both-desktops list open, labwc's preview already shows the highlighted window, the one of desktop 1, full size; the panel still marks 2;
+  - the keys of the sideways swipe (Esc, Alt up, Ctrl+Alt+Right) take the preview away and then go to desktop 1: the same window again. `ws.py`: Workspace 1 in view. One switch, and the picture is the one from before the swipe.
+- Nothing changed. Open, owner's choice: with the switcher open, four fingers sideways could step through its windows as three do, in place of closing it and changing desktop.
+
+### With the switcher open, four fingers sideways step through its windows (23 Dec, 10:05Z to 10:09Z)
+
+- Owner: yes to the open item above.
+- `x2-gestures`: a four-finger swipe sideways while the service holds the switcher open moves the highlight, and lifting picks (`Engine.sideways`, shared with three fingers; it counts from 120 units and one more window per further 280, `STEP_4`, the three-finger numbers in proportion). With the switcher closed it changes desktop as before. The switcher is no longer closed for a change of desktop.
+- Made-up gesture lines: the three-finger cases as in the last commit. Four up, then four right: Tab, picked on lifting; left: Shift+Tab; 450 units: two steps; 100 units: nothing, the switcher stays; out and back: on and back by one; the next sideways swipe after the pick changes desktop. After three up the same within the one-desktop list.
+- Test desktop, three windows (a terminal on desktop 1; an editor and a file manager on desktop 2, in view), keys in the service's order: the both-desktops list opens with the editor highlighted; Shift+Alt+Tab moves the highlight back to the file manager, once more to the terminal, and letting Alt go there brings desktop 1 into view. On by one from desktop 1: desktop 2. Screenshots viewed.
+- Installed 10:08Z, service restarted and active, no error in its lines. Backup, same folder: `x2-gestures.four-sideways-closes-switcher`.
+- As with three fingers, the switcher opens with the next window highlighted, so with two windows in the list a sideways swipe goes back to the one in front before; the highlighted one is taken with a tap.
+- Not tried from here, owner's test owed: four up, four sideways, lift.
+
+### The switcher opens on the window in front (23 Dec, 10:15Z to 10:23Z)
+
+- Owner: after a swipe up the highlight reads as the window one is on, but it is the next one (Alt+Tab's way), which is why up and then sideways ended on the window it began with.
+- labwc 0.20.3 has no setting for where its switcher begins (`labwc-actions(5)`, `labwc-config(5)`: `NextWindow` begins on the next window; `order` is `focus` or `age`).
+- `x2-gestures`: a switcher that is opened to stay open now gets one step back right after it opens (`Engine.overview`: Alt, Tab, Shift+Tab; for both desktops Alt, Ctrl, Tab, Ctrl up, Shift+Tab). The keys from Tab to the second Tab go out with no pause between them (`Keyboard.key` has a `pause` now), so that no frame with the next window should be drawn in between. This is for three and four fingers up, the bottom-edge swipe and the tasks key (`overview`). Three fingers sideways alone and `next`/`prev` are as before: to the next window at once.
+- Made-up gesture lines and command words: the swipes up and `overview` gain Shift+Tab after the opening Tab; sideways after it goes on from the window in front; everything else gives the keys it gave before.
+- Test desktop, three windows (a terminal on desktop 1; an editor and a file manager on desktop 2, in view), keys in the service's order, screenshots viewed: the one-desktop list opens with the file manager, the window in front, highlighted and still in front; one step on highlights the editor, letting Alt go takes it. The both-desktops list opens on the editor, now in front; one step back highlights the terminal, letting Alt go brings desktop 1 into view. Opened and Esc: nothing changes.
+- Installed 10:22Z, service restarted and active, no error in its lines. Backup, same folder: `x2-gestures.opens-on-next`.
+- Not tried from here: the gesture itself, and whether the next window shows for a moment while the switcher opens (the test desktop's keys do not come through the kernel as the service's do). Owner's test owed.

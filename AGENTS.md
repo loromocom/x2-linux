@@ -87,6 +87,10 @@ commands run, output that mattered, decisions made.
   `/sys/kernel/debug/regmap` (clock controllers and the like): a `grep` over
   the main clock controller's on 18 Dec hung the tablet at once. The PMIC ones
   (`0-00`, `0-01`, `0-04`, `0-05`) are safe.
+- Tablet settings (`x2-settings`) acts on the real tablet from whichever
+  desktop shows its window, a headless test desktop included: never click or
+  type in that window in a test (stray clicks reached the Brightness slider on
+  23 Dec). To photograph a tab, start it with `X2_SETTINGS_TAB=<name>`.
 - BusyBox userland: `pgrep -c` is unsupported, `command -v a b` prints only
   the first, and `top` counts page cache as used memory (use `free -m`).
 
