@@ -274,15 +274,16 @@ set_orientation() { # normal | 90 | 180 | 270 (wlr-randr transform names)
             -e "s|<tablet rotate=\"[0-9]*\"|<tablet rotate=\"$r\"|" "$RC" > "$RC.x2tmp" \
             && mv "$RC.x2tmp" "$RC"
     fi
-    # The split on-screen keyboard has a layout for each shape of the screen. The
-    # list of layouts names the one that fits; Squeekboard follows it at once.
+    # The split on-screen keyboard has a layout for each shape of the screen, in
+    # every language. The list of layouts names the ones that fit; Squeekboard
+    # follows it at once.
     case "$1" in
-        90|270) from="'us+split'"; to="'us+split-tall'" ;;
-        *)      from="'us+split-tall'"; to="'us+split'" ;;
+        90|270) from="+split'"; to="+split-tall'" ;;
+        *)      from="+split-tall'"; to="+split'" ;;
     esac
     list=$(gsettings get org.gnome.desktop.input-sources sources 2>/dev/null)
     case "$list" in
-        *"$from"*) gsettings set org.gnome.desktop.input-sources sources "$(echo "$list" | sed "s/$from/$to/")" ;;
+        *"$from"*) gsettings set org.gnome.desktop.input-sources sources "$(echo "$list" | sed "s/$from/$to/g")" ;;
     esac
     sleep 0.3
     pkill -HUP -x labwc
@@ -328,22 +329,24 @@ gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true |
 # The files sit next to this script in squeekboard/. "us+split" is the same
 # keyboard in two halves for the thumbs (trial, 2026-12-23), a second layout in
 # the menu of the keyboard's own layout key; "us+split-tall" is the same for
-# portrait, and x2-rotate puts the one that fits into the list.
+# portrait, and x2-rotate puts the one that fits into the list. The "ru" files
+# are the same three in Russian (2026-12-25).
 here=$(dirname "$0")
 if [ -e "$here/squeekboard/us.yaml" ]; then
     mkdir -p "$HOME/.local/share/squeekboard/keyboards"
-    cp "$here/squeekboard/us.yaml" "$here/squeekboard/us_wide.yaml" "$here/squeekboard/us+split_wide.yaml" "$here/squeekboard/us+split-tall_wide.yaml" "$HOME/.local/share/squeekboard/keyboards/"
+    cp "$here/squeekboard/us.yaml" "$here/squeekboard/us_wide.yaml" "$here/squeekboard/us+split_wide.yaml" "$here/squeekboard/us+split-tall_wide.yaml" \
+        "$here/squeekboard/ru_wide.yaml" "$here/squeekboard/ru+split_wide.yaml" "$here/squeekboard/ru+split-tall_wide.yaml" "$HOME/.local/share/squeekboard/keyboards/"
     # Address, mail and terminal fields ask for a layout from a folder of their
     # own; without these links they would get Squeekboard's unsplit one.
     for d in url email terminal; do
         mkdir -p "$HOME/.local/share/squeekboard/keyboards/$d"
-        for f in us+split_wide.yaml us+split-tall_wide.yaml; do
+        for f in us+split_wide.yaml us+split-tall_wide.yaml ru+split_wide.yaml ru+split-tall_wide.yaml; do
             ln -sf "../$f" "$HOME/.local/share/squeekboard/keyboards/$d/$f"
         done
     done
     # The first in the list is the one in use; a list that is there is left alone.
     case "$(gsettings get org.gnome.desktop.input-sources sources 2>/dev/null)" in
-        "@a(ss) []") gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('xkb', 'us+split')]" || true ;;
+        "@a(ss) []") gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us+split'), ('xkb', 'ru+split'), ('xkb', 'us'), ('xkb', 'ru')]" || true ;;
     esac
 # Narrower gaps between the keys (Squeekboard reads the user's GTK 3 style).
 # Left alone if a gtk.css is already there.
@@ -1409,12 +1412,16 @@ echo "== 8c. Wi-Fi tray icon, Bluetooth manager on demand"
 # Measured 2026-12-16: nm-applet about 40 MB; Bluetooth's applet and tray
 # together about 63 MB, so those run only while the manager window is open.
 mkdir -p "$HOME/.config/autostart" "$HOME/.local/share/applications"
+# X-LXQt-Need-Tray: LXQt's session starts it once the tray is ready. The panel
+# claims the tray's name on the bus before it answers there; an applet that asks
+# in between never shows its icon (seen on the slower SD card, 25 Dec 2026).
 cat > "$HOME/.config/autostart/nm-applet.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Network (tray)
 Comment=Written by setup-lxqt.sh: --indicator makes the icon appear in LXQt's tray under Wayland
 Exec=nm-applet --indicator
+X-LXQt-Need-Tray=true
 Icon=nm-device-wireless
 NotShowIn=KDE;GNOME;
 EOF

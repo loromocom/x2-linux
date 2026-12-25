@@ -1,0 +1,504 @@
+# Squeekboard layout for the x2 11: Russian in two halves, for the thumbs in
+# portrait (2026-12-25). It belongs to ru+split_wide.yaml, the one for landscape;
+# x2-rotate puts the one that fits into the list when the screen turns. Made from
+# us+split-tall_wide.yaml, whose comments hold here too. All keys are the same
+# width, 43.7 units (7.1 mm; 8.4 in English); the halves reach no further in than
+# the English ones.
+---
+margins: { top: 4, side: 61.824, bottom: 4 }
+outlines:
+    default:       { width: 43.7, height: 42 }
+    change-view:   { width: 65.55, height: 42 }
+    special:       { width: 43.7, height: 42 }
+    special-2:     { width: 65.55, height: 42 }
+    special-3:     { width: 87.4, height: 42 }
+    small-row:     { width: 56.826, height: 25.2 }
+    spaceline:     { width: 201.512, height: 42 }
+    spaceline-ru:  { width: 157.812, height: 42 }
+    spaceline-2:   { width: 267.062, height: 42 }
+    spaceline-3:   { width: 288.912, height: 42 }
+    action:        { width: 94.71, height: 42 }
+    change-view-2: { width: 94.71, height: 42 }
+    edge:          { width: 37.32, height: 42 }
+    edge-2:        { width: 59.17, height: 42 }
+    edge-top:      { width: 64.032, height: 25.2 }
+    gap-low:       { width: 26.712, height: 42 }
+    gap:           { width: 119.922, height: 42 }
+    gap-2:         { width: 207.322, height: 42 }
+    gap-3:         { width: 195.036, height: 42 }
+    gap-top:       { width: 251.862, height: 25.2 }
+
+views:
+    base:
+        - "out-top Esc-small Tab-small Ctrl Alt Shift gap-top ↑ ↓ ← →"
+        - "out edge-й й ц у к е н in-н gap in-г г ш щ з х ъ BackSpace"
+        - "out edge-ф ф ы в а п р in-р gap in-о о л д ж э Return"
+        - "out edge-shift show_upper я ч с м и in-и gap in-т т ь б ю , . -"
+        - "out edge-123 show_numbers ё space-ru preferences gap space-2 show_actions"
+    upper:
+        - "out-top Esc-small Tab-small Ctrl Alt Shift gap-top PageUp PageDown Home End"
+        - "out edge-Й Й Ц У К Е Н in-Н gap in-Г Г Ш Щ З Х Ъ BackSpace"
+        - "out edge-Ф Ф Ы В А П Р in-Р gap in-О О Л Д Ж Э Return"
+        - "out edge-shift show_upper Я Ч С М И in-И gap in-Т Т Ь Б Ю ! ? _"
+        - "out edge-123 show_numbers Ё space-ru preferences gap space-2 show_actions"
+    numbers:
+        - "out-top-numbers Esc-small Tab-small Ctrl Alt Shift gap-top-numbers ↑ ↓ ← →"
+        - "out-numbers edge-1 1 2 3 4 5 in-5 gap-2-numbers in-6 6 7 8 9 0 BackSpace"
+        - "out-numbers edge-* * # $ / & in-& gap-2-numbers in-- - + ( ) Return"
+        - "out-numbers edge-symbols show_symbols , \" ' : in-: gap-2-numbers in-№ № ; ! ? \\ _"
+        - "out-numbers edge-ABC show_letters space preferences gap-numbers space-3 ."
+    symbols:
+        - "out-top-symbols Esc-small Tab-small Ctrl Alt Shift gap-top-symbols ↑ ↓ ← →"
+        - "out-symbols edge-~ ~ ` · √ π in-π gap-2-symbols in-τ τ ÷ × ¶ @ BackSpace"
+        - "out-symbols edge-© © ® £ € ¥ in-¥ gap-2-symbols in-^ ^ ° { } Return"
+        - "out-symbols edge-123 show_numbers % | < > in-> gap-2-symbols in-₽ ₽ = [ ] \\ _"
+        - "out-symbols edge-ABC show_letters space preferences gap-symbols space-3 ."
+    actions:
+        - "out-top-actions Esc-small Tab-small Ctrl Alt Shift gap-top-actions PageUp PageDown Home End"
+        - "out-actions edge-F1 F1 F2 F3 gap-3-actions F4 F5 F6"
+        - "out-actions edge-F7 F7 F8 F9 gap-3-actions F10 F11 F12"
+        - "out-actions edge-Esc-2 Esc Tab Pause gap-3-actions Insert Up Del"
+        - "out-actions edge-ABC show_letters_actions Menu Break gap-3-actions Left Down Right"
+
+buttons:
+    space-ru:
+        outline: "spaceline-ru"
+        text: " "
+    "edge-й":
+        outline: "edge"
+        text: "й"
+        label: ""
+    "edge-Й":
+        outline: "edge"
+        text: "Й"
+        label: ""
+    "edge-ф":
+        outline: "edge-2"
+        text: "ф"
+        label: ""
+    "edge-Ф":
+        outline: "edge-2"
+        text: "Ф"
+        label: ""
+    "in-н":
+        outline: "gap-low"
+        text: "н"
+        label: ""
+    "in-р":
+        outline: "gap-low"
+        text: "р"
+        label: ""
+    "in-и":
+        outline: "gap-low"
+        text: "и"
+        label: ""
+    "in-г":
+        outline: "gap-low"
+        text: "г"
+        label: ""
+    "in-о":
+        outline: "gap-low"
+        text: "о"
+        label: ""
+    "in-т":
+        outline: "gap-low"
+        text: "т"
+        label: ""
+    "in-Н":
+        outline: "gap-low"
+        text: "Н"
+        label: ""
+    "in-Р":
+        outline: "gap-low"
+        text: "Р"
+        label: ""
+    "in-И":
+        outline: "gap-low"
+        text: "И"
+        label: ""
+    "in-Г":
+        outline: "gap-low"
+        text: "Г"
+        label: ""
+    "in-О":
+        outline: "gap-low"
+        text: "О"
+        label: ""
+    "in-Т":
+        outline: "gap-low"
+        text: "Т"
+        label: ""
+    "in-№":
+        outline: "gap-low"
+        text: "№"
+        label: ""
+    "in-₽":
+        outline: "gap-low"
+        text: "₽"
+        label: ""
+    show_upper:
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        outline: "change-view"
+        icon: "key-shift"
+    BackSpace:
+        outline: "special-2"
+        icon: "edit-clear-symbolic"
+        action: "erase"
+    preferences:
+        action: "show_prefs"
+        outline: "special"
+        icon: "keyboard-mode-symbolic"
+    show_numbers:
+        action:
+            set_view: "numbers"
+        outline: "change-view"
+        label: "123"
+    show_letters:
+        action:
+            set_view: "base"
+        outline: "change-view"
+        label: "АБВ"
+    show_letters_actions:
+        action:
+            set_view: "base"
+        outline: "change-view-2"
+        label: "АБВ"
+    show_symbols:
+        action:
+            set_view: "symbols"
+        outline: "change-view"
+        label: "τ=\\"
+    show_actions:
+        action:
+            set_view: "actions"
+        outline: "change-view"
+        label: ">_"
+    .:
+        outline: "default"
+    space:
+        outline: "spaceline"
+        text: " "
+    Return:
+        outline: "special-3"
+        icon: "key-enter"
+        keysym: "Return"
+    F1:
+        outline: "action"
+        keysym: "F1"
+    F2:
+        outline: "action"
+        keysym: "F2"
+    F3:
+        outline: "action"
+        keysym: "F3"
+    F4:
+        outline: "action"
+        keysym: "F4"
+    F5:
+        outline: "action"
+        keysym: "F5"
+    F6:
+        outline: "action"
+        keysym: "F6"
+    F7:
+        outline: "action"
+        keysym: "F7"
+    F8:
+        outline: "action"
+        keysym: "F8"
+    F9:
+        outline: "action"
+        keysym: "F9"
+    F10:
+        outline: "action"
+        keysym: "F10"
+    F11:
+        outline: "action"
+        keysym: "F11"
+    F12:
+        outline: "action"
+        keysym: "F12"
+    Esc:
+        outline: "action"
+        keysym: "Escape"
+    Esc-small:
+        outline: "small-row"
+        keysym: "Escape"
+        label: "Esc"
+    Tab:
+        outline: "action"
+        keysym: "Tab"
+    Tab-small:
+        outline: "small-row"
+        keysym: "Tab"
+        label: "Tab"
+    Del:
+        outline: "action"
+        keysym: "Delete"
+    Insert:
+        outline: "action"
+        keysym: "Insert"
+    Menu:
+        outline: "action"
+        keysym: "Menu"
+    Pause:
+        outline: "action"
+        keysym: "Pause"
+    Break:
+        outline: "action"
+        keysym: "Break"
+    Home:
+        outline: "small-row"
+        keysym: "Home"
+    End:
+        outline: "small-row"
+        keysym: "End"
+    PageUp:
+        outline: "small-row"
+        keysym: "Page_Up"
+        label: "PgUp"
+    PageDown:
+        outline: "small-row"
+        keysym: "Page_Down"
+        label: "PgDn"
+    "↑":
+        outline: "small-row"
+        keysym: "Up"
+    "↓":
+        outline: "small-row"
+        keysym: "Down"
+    "←":
+        outline: "small-row"
+        keysym: "Left"
+    "→":
+        outline: "small-row"
+        keysym: "Right"
+    Up:
+        label: "↑"
+        outline: "action"
+        keysym: "Up"
+    Left:
+        label: "←"
+        outline: "action"
+        keysym: "Left"
+    Down:
+        label: "↓"
+        outline: "action"
+        keysym: "Down"
+    Right:
+        label: "→"
+        outline: "action"
+        keysym: "Right"
+    Ctrl:
+        modifier: "Control"
+        outline: "small-row"
+        label: "Ctrl"
+    Alt:
+        modifier: "Alt"
+        outline: "small-row"
+        label: "Alt"
+    Shift:
+        modifier: "Shift"
+        outline: "small-row"
+        label: "Shift"
+    "\\":
+        outline: "default"
+    _:
+        outline: "default"
+    # The space bar of the right half, and the longer one of its number and
+    # symbol views.
+    space-2:
+        outline: "spaceline-2"
+        text: " "
+    space-3:
+        outline: "spaceline-3"
+        text: " "
+    # The strip left of the first key of each row (6 mm): unseen, and does what
+    # the key beside it does, as a tap there does in the normal layout.
+    "edge-1":
+        outline: "edge"
+        text: "1"
+        label: ""
+    "edge-~":
+        outline: "edge"
+        text: "~"
+        label: ""
+    "edge-*":
+        outline: "edge-2"
+        text: "*"
+        label: ""
+    "edge-©":
+        outline: "edge-2"
+        text: "©"
+        label: ""
+    "edge-Esc-2":
+        outline: "edge"
+        keysym: "Escape"
+        label: ""
+    "edge-F1":
+        outline: "edge"
+        keysym: "F1"
+        label: ""
+    "edge-F7":
+        outline: "edge"
+        keysym: "F7"
+        label: ""
+    "edge-shift":
+        outline: "edge"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        label: ""
+    "edge-123":
+        outline: "edge"
+        action:
+            set_view: "numbers"
+        label: ""
+    "edge-symbols":
+        outline: "edge"
+        action:
+            set_view: "symbols"
+        label: ""
+    "edge-ABC":
+        outline: "edge"
+        action:
+            set_view: "base"
+        label: ""
+    # A strip at the inner end of each row: unseen, does what the key beside it
+    # does, so the keys furthest from the thumbs are the widest.
+    "in-5":
+        outline: "gap-low"
+        text: "5"
+        label: ""
+    "in-6":
+        outline: "gap-low"
+        text: "6"
+        label: ""
+    "in-&":
+        outline: "gap-low"
+        text: "&"
+        label: ""
+    "in--":
+        outline: "gap-low"
+        text: "-"
+        label: ""
+    "in-:":
+        outline: "gap-low"
+        text: ":"
+        label: ""
+    "in-π":
+        outline: "gap-low"
+        text: "π"
+        label: ""
+    "in-τ":
+        outline: "gap-low"
+        text: "τ"
+        label: ""
+    "in-¥":
+        outline: "gap-low"
+        text: "¥"
+        label: ""
+    "in-^":
+        outline: "gap-low"
+        text: "^"
+        label: ""
+    "in->":
+        outline: "gap-low"
+        text: ">"
+        label: ""
+    # The rest of the blank: goes only to the view it is in, so nothing is typed.
+    gap:
+        outline: "gap"
+        action:
+            set_view: "base"
+        label: ""
+    gap-top:
+        outline: "gap-top"
+        action:
+            set_view: "base"
+        label: ""
+    gap-numbers:
+        outline: "gap"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-2-numbers:
+        outline: "gap-2"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-top-numbers:
+        outline: "gap-top"
+        action:
+            set_view: "numbers"
+        label: ""
+    gap-symbols:
+        outline: "gap"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-2-symbols:
+        outline: "gap-2"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-top-symbols:
+        outline: "gap-top"
+        action:
+            set_view: "symbols"
+        label: ""
+    gap-3-actions:
+        outline: "gap-3"
+        action:
+            set_view: "actions"
+        label: ""
+    gap-top-actions:
+        outline: "gap-top"
+        action:
+            set_view: "actions"
+        label: ""
+    # Left of that strip, and of the whole top row: nothing is typed here either.
+    out:
+        outline: "gap-low"
+        action:
+            set_view: "base"
+        label: ""
+    out-top:
+        outline: "edge-top"
+        action:
+            set_view: "base"
+        label: ""
+    out-numbers:
+        outline: "gap-low"
+        action:
+            set_view: "numbers"
+        label: ""
+    out-top-numbers:
+        outline: "edge-top"
+        action:
+            set_view: "numbers"
+        label: ""
+    out-symbols:
+        outline: "gap-low"
+        action:
+            set_view: "symbols"
+        label: ""
+    out-top-symbols:
+        outline: "edge-top"
+        action:
+            set_view: "symbols"
+        label: ""
+    out-actions:
+        outline: "gap-low"
+        action:
+            set_view: "actions"
+        label: ""
+    out-top-actions:
+        outline: "edge-top"
+        action:
+            set_view: "actions"
+        label: ""
