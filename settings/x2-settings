@@ -302,7 +302,7 @@ def set_rotation_locked(on):
     else:
         if os.path.exists(ROTLOCK):
             os.unlink(ROTLOCK)
-        if mode() == "tablet":
+        if "lid=closed" not in read("/run/x2-switchd/state"):     # as x2-tabletmode does
             spawn("x2-rotate")
 
 
@@ -592,7 +592,7 @@ def rows():
             ("group", "", "Display"),
             ("switch", "refresh", "60 Hz refresh", "Smoother; 40 Hz saves a little. Back to 40 Hz at login",
              fast_refresh, set_fast_refresh),
-            ("switch", "rotation", "Rotation lock", "Without the keyboard the screen stays as it is",
+            ("switch", "rotation", "Rotation lock", "The screen stays as it is, however the tablet is turned",
              rotation_locked, set_rotation_locked),
             ("switch", "dark", "Dark look", "Windows, menus and programs dark or light. Qt programs follow at their next start",
              lambda: out("x2-appearance").strip() != "light",

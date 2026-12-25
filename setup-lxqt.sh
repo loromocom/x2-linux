@@ -198,26 +198,27 @@ sudo tee /usr/local/bin/x2-tabletmode >/dev/null <<'EOF'
 # Written by setup-lxqt.sh. Watches /run/x2-switchd/state (written by x2-switchd)
 # and runs the on-screen keyboard only in tablet mode, that is while the keyboard
 # cover is detached or folded back. Squeekboard then shows itself whenever a text
-# field has focus. In the same mode x2-rotate turns the screen with the tablet;
-# with the keyboard attached the screen stays in landscape. While
-# $XDG_RUNTIME_DIR/x2-rotate-lock exists the screen does not follow the sensor
-# (the rotation lock in x2-settings).
+# field has focus. x2-rotate turns the screen with the tablet, with the keyboard
+# attached as well as without; it stops while the cover is closed, and while
+# $XDG_RUNTIME_DIR/x2-rotate-lock exists (the rotation lock in x2-settings). The
+# screen then stays as it is.
 DIR=/run/x2-switchd
 STATE=$DIR/state
 
 apply() {
-    mode=laptop
-    [ -r "$STATE" ] && mode=$(sed -n 's/^mode=//p' "$STATE")
+    mode=laptop lid=open
+    [ -r "$STATE" ] && mode=$(sed -n 's/^mode=//p' "$STATE") && lid=$(sed -n 's/^lid=//p' "$STATE")
     if [ "$mode" = tablet ]; then
         pgrep -x squeekboard >/dev/null || squeekboard >/dev/null 2>&1 &
-        [ -e "${XDG_RUNTIME_DIR:-/tmp}/x2-rotate-lock" ] ||
-            pgrep -f "^/bin/sh /usr/local/bin/x2-rotate\$" >/dev/null || x2-rotate >/dev/null 2>&1 &
     else
         pkill -x squeekboard
-        # Stop following the rotation sensor and return to landscape.
+    fi
+    if [ "$lid" = closed ]; then
+        # Nobody sees the screen; the sensor would turn it as the tablet is carried.
         pkill -f "^/bin/sh /usr/local/bin/x2-rotate\$"
         pkill -x monitor-sensor
-        x2-rotate reset
+    elif [ ! -e "${XDG_RUNTIME_DIR:-/tmp}/x2-rotate-lock" ]; then
+        pgrep -f "^/bin/sh /usr/local/bin/x2-rotate\$" >/dev/null || x2-rotate >/dev/null 2>&1 &
     fi
     return 0
 }
@@ -241,7 +242,7 @@ sudo tee /usr/local/bin/x2-rotate >/dev/null <<'EOF'
 #!/bin/sh
 # x2-rotate: turn the screen to follow the rotation sensor. Written by
 # setup-lxqt.sh; started and stopped by x2-tabletmode, so it only runs (and the
-# sensor is only read) while the keyboard cover is detached or folded back.
+# sensor is only read) while the cover is not closed and rotation is not locked.
 #   x2-rotate         follow the sensor until killed
 #   x2-rotate reset   back to landscape
 # labwc 0.20 does not turn touch input or re-fit maximised windows when an
@@ -287,15 +288,24 @@ set_orientation() { # normal | 90 | 180 | 270 (wlr-randr transform names)
     pkill -HUP -x labwc
 }
 
+cur=$(wlr-randr 2>/dev/null | awk -v o="$OUTPUT" '/^[^ ]/ { n = $1 } n == o && /^ *Transform:/ { print $2 }')
 if [ "$1" = reset ]; then
-    cur=$(wlr-randr 2>/dev/null | awk -v o="$OUTPUT" '/^[^ ]/ { n = $1 } n == o && /^ *Transform:/ { print $2 }')
     if [ "$cur" != normal ] || ! grep -q '<calibrationMatrix>1 0 0 0 1 0</calibrationMatrix>' "$RC" 2>/dev/null; then
         set_orientation normal
     fi
     exit 0
 fi
 
+# The cover was just opened in desk mode: x2-dock is still switching the panel on
+# (its file goes when that is done), and a turn before then would be lost.
+i=0
+while [ -e "${XDG_RUNTIME_DIR:-/tmp}/x2-dock.layout" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+
+# The screen may be the right way up already (every opening of the cover starts
+# this anew): then nothing is written and labwc is left alone.
 last=""
+[ "$cur" = normal ] && grep -q '<calibrationMatrix>1 0 0 0 1 0</calibrationMatrix>' "$RC" 2>/dev/null &&
+    [ "$(cat "$XDG_RUNTIME_DIR/x2-orientation" 2>/dev/null)" = normal ] && last=normal
 monitor-sensor --accel 2>/dev/null | while read -r line; do
     case "$line" in
         *orientation*normal*)    t=normal ;;
