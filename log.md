@@ -2801,3 +2801,106 @@ Asked for: a run through the look for what still stands out, the cheap and often
 - The window switcher is photographed with the keys `x2-gestures` sends, for one desktop and for both; the sign at a change of desktop with the keys held.
 
 Owner's test of the rotation: passed.
+
+### Snapshot; what daily use shows since 23 Dec (25 Dec, 09:26Z to 09:32Z)
+
+**Snapshot**
+
+- `./snapshot-tablet.sh`: `snapshots/x2-11-20261225-….tar.gz` (taken 09:26Z), 1.6 GB, 81,694 entries, SHA-256 `de2ab6768fa71dfc8a4d1c74d97e20ae5c641418b3092ee7c3cce5fa4205cb3f`, matches what the tablet sent; `gzip -t` fine; 256 s.
+- Smaller than the one of 20 Dec (2.0 GB). Sizes by folder compared: old versions of Claude Code gone (664 MB unpacked), files under `/var/lib/systemd` gone (204 MB). Nothing else shrank by more than 40 MB.
+- Unpacked onto the rescue card the same morning, see the next entry.
+
+**Read from the tablet, nothing changed**
+
+- Charge cap: `NRestarts=0` since the start of 23 Dec, `State: ec`, no `failed`. On the charger at 80%: `Not charging`, 0 mA. The level came down to 80% by use, so charging up to the cap and the new start below 75% are still to be seen.
+- `x2-panel-check`: running for two days, no restart of the panel, so no loss of the session bus in that time.
+- Sleep, cover attached and unpowered, lid closed, reader not armed: five sleeps of 3.4 to 8.8 h, 11.6 to 12.1 mA (95 to 100 mW). As before.
+- Tailscale: `tailscaled` holds 77 MB (Pss) and used 0.74% of one core on average over 50.5 h since the start, sleep not counted. In sleep no cost shows: 11.6 to 12.9 mA in the clean long sleeps with it installed, 12.7 mA in the one sleep with the cover detached before. While the tablet idles awake it is the program that wakes the processor most (68 times a second over 11.4 h).
+- Wakes with the lid closed since the reader is no longer armed (W2): seven of eight name the keyboard controller, as opening the lid does. One, 23 Dec 20:19:56Z, names only the reader (`spi10.0+1`), though `fp_mode` was 0x0 before the sleep; `x2-switchd` first reports the lid open 7 s later. Cause not known; one case.
+- Night light's battery cost: not to be had from the `awake` lines yet. Periods of 10 min or more on battery: median 249 mA before 20 Dec (8 periods), 307 mA after (12), but the processor was busier (4.2% against 5.1%), and only one of the later ones has a brightness value.
+- One display memory fault, 23 Dec 16:30:12Z (`arm-smmu … Unhandled context fault`, SID 0x800, three lines within the second); no other in this start, no visible consequence in the log. No crash record newer than 18 Dec, no failed units.
+
+### The rescue card refreshed from the snapshot of 25 Dec (25 Dec, 09:37Z to 09:55Z)
+
+- Owner: yes, after `lsblk` was shown. The LUKS volume was already open and mounted by udisks, so no passphrase was needed. On the card before: only the copy of 20 Dec, 4.2 GB.
+- `/home/agent/x2-setup/x2-sd-refresh.sh` brought up to the repository's version (only comments differed; the one before is kept beside it as `*.before-20261225`).
+- `prepare`, then the unpacking from the Mac: 10 min, the checksum of the stream as received equals the archive's.
+- Read-back with the page cache dropped (`tar -dzf -` against the archive): exit 0, no differences, 5 min.
+- `finish`: disk IDs in `fstab` and `crypttab`, hibernation off, as on 20 Dec. Kernel image 31,662,080 bytes, the size of the internal one, reads back equal; its command line has the card's IDs and no `resume=`. 3.6 GB on the root, 156 MB on boot.
+- `close`: card unmounted and locked.
+- Firmware settings read, nothing written: `dev_boot_usb=1`, so a start from the card is allowed.
+- Boot test of the card (owner, 25 Dec): passed, Wi-Fi connected by itself. The tray did not load in the panel there: entry below.
+
+### Owner's tests (25 Dec)
+
+- Passed: three or four fingers up with the window in front highlighted, then sideways and lift; the headings in Tablet settings; the microphone switched on again and a recording made; a program dragged onto quick launch; a window sent to the other desktop.
+
+### The tray on the rescue card, first look; core dumps at each start (25 Dec, 10:07Z to 10:17Z)
+
+- Reported: started from the card, the tray does not load in the panel. On the internal disk right after: the watcher runs and has four entries.
+- Read from the card's journal and session log. The panel, its library and the session settings are the same files as on the internal disk. The start is slower: from the session's start to the desktop 26 s (internal: 4 s). `nm-applet` logged its start before the panel did, on the internal disk after it.
+- Tried in the test desktop (`lxqt-session` with only the panel and `nm-applet`, a bus of its own):
+  - panel 0 and 8 s late, with and without `X-LXQt-Need-Tray=true` in the applet's entry: the icon is there each time;
+  - panel and applet 0 to 3 s apart in small steps, the panel held to one busy core: 27 of 27 with the icon.
+- So the order of the two alone is not the cause. Nothing changed. Explained in the next entry but one.
+- Found on the way: `x2-launch-notify` waits for the desktop by calling `wlrctl` every 2 s, and `wlrctl` aborts when there is no Wayland socket. Each try leaves a core dump: nine at the card's start, one at the internal one. Not fixed yet: wait for the socket first.
+
+### Squeekboard: decisions, and the state of the project (25 Dec)
+
+- Owner: the split layout stays. A tap on the layout key to switch it on and off is not needed.
+- Upstream (GitLab, read 25 Dec): the project's description says it is unmaintained. Last release 1.43.1 (24 Nov 2024), only translations merged since; a build fix for new Rust versions (merge request 714) open since October. A split layout is asked for in issue 374 (open since 2023).
+
+### The missing Wi-Fi icon explained and fixed (25 Dec, 10:21Z to 10:27Z)
+
+- Read over SSH on a second start from the card, the icon missing again. The tray runs with three entries (the power manager and its kind). `nm-applet` runs too and offers its icon on the bus (`Status` Active, `nm-signal-100`), but is not in the tray's list. No error in its log.
+- Cause, from the source of both sides:
+  - lxqt-panel 2.4.0 (`statusnotifierwatcher.cpp`, the same on its master branch today) claims the name `org.kde.StatusNotifierWatcher` first, then registers the object that answers, and last its own host. All this in a thread of its own.
+  - libayatana-appindicator 0.6.1 asks for `IsStatusNotifierHostRegistered` the moment the name appears. Without a yes it does not register, and it says nothing. It would ask again at a change of that property, which the panel does not announce.
+  - So an applet that asks in the gap never gets its icon. On the internal disk the gap is too short to be met; on the slower card it was met at both starts looked at.
+- Shown in the test desktop with `lxqt-session`, the real `nm-applet` and a stand-in for the panel's side with a gap of 1 s:
+
+| Stand-in | Entry of the applet | Icon |
+|---|---|---|
+| Name first, object 1 s later (two runs) | as it was | missing |
+| Object first, name 1 s later | as it was | there |
+| Name first, object 1 s later | with `X-LXQt-Need-Tray=true` | there |
+
+- Change: `X-LXQt-Need-Tray=true` in `~/.config/autostart/nm-applet.desktop` (`setup-lxqt.sh` step 8c). LXQt's session then starts the applet when the tray answers, as it does with its power manager.
+- Installed 10:26Z on the card's system. Backup there: `20261225-nm-applet-tray`. Owner's test, a new start from the card: passed, the icon is there. On the internal system since 10:45Z (next entry); there too after a new login, the applet started at 10:46Z.
+- Left: the gap itself is in the panel. In our build the name could be claimed last; it is also a report for LXQt.
+
+### Russian on the on-screen keyboard; no more core dumps from the "Opening…" helper (25 Dec, 10:37Z to 10:45Z)
+
+**Russian**
+
+- Three files in `squeekboard/`, made from the English ones: `ru_wide.yaml` (normal), `ru+split_wide.yaml` (halves, landscape), `ru+split-tall_wide.yaml` (halves, portrait). Number, symbol and F key views as in English, with "№" and "₽" added.
+- Split: the outer edges, the blank and the left half are the English ones. The right half has one or two letters more in each row and keeps its width, so its letters are narrower: 8 mm in landscape (9.6 in English), 7 mm in portrait (8.4). Enter is half as wide there. "ё" and "ъ" are beside the space bars.
+- Normal: letters 12.6 mm wide in landscape (15 in English), "ё" left of the space bar.
+- `x2-rotate` now swaps `+split` and `+split-tall` for every language in the list, not only `us`.
+- The list of layouts: `us+split`, `ru+split`, `us`, `ru`; the first is in use, the layout key's menu has all four. `setup-lxqt.sh` sets it only where there is no list yet.
+- Tested in a hidden test desktop: every letter, small and capital, the punctuation, "№" and "₽" tapped with a virtual pointer in a text editor, in all three files; the text was as expected each time. The swap of the list was tested on its own, not with the sensor.
+- Limit: Ctrl with a Russian letter does nothing (Ctrl+ф did not select all in the test). For shortcuts, switch to English.
+
+**`x2-launch-notify`**
+
+- It now waits for the Wayland socket before the first call of `wlrctl`. Test with a stand-in for `wlrctl`: without a socket the old one calls it, the new one does not; both call it once the socket is there.
+
+**Installed on the internal system, 10:45Z**
+
+- The three files and their links in `url`, `email` and `terminal`, the list, `x2-rotate`, `x2-launch-notify`, and `X-LXQt-Need-Tray=true` for `nm-applet`. Backup: `20261225-russian-launch-tray`. The two helpers that were running are still the old ones until the next start.
+- The rescue card has the tray change only.
+- After the restart at 11:08Z: the new helper runs, no core dump in that start (the two before it left one each on the internal system, nine on the card).
+
+### Russian in two halves, second version (25 Dec, 10:50Z to 10:53Z)
+
+- Owner: not two halves with different key sizes, more keys on the right and a short Enter.
+- Now the rows are cut one letter later: "н", "р" and "и" are on the left, "г", "о" and "т" on the right. Six letters on each side in the top row, "ъ" back in its usual place at its end, "-" at the end of the third row.
+- One key width in both halves, also for numbers and symbols: 8.1 mm in landscape, 7.1 mm in portrait (English 9.6 and 8.4). That is what keeps the halves from reaching further in than the English ones, with a letter or two more in each row.
+- Enter is two keys wide and Backspace one and a half, as in English. "№" and "₽" moved to the third row of their views, first key of the right half.
+- Tested as the first version, every key in both files: the text was as expected.
+- Installed on the internal system; the first version is in `20261225-russian-split-2`. Owner: accepted, this version stays.
+
+### Pictures taken anew, with the software manager and the Russian keyboard (25 Dec, 11:12Z to 11:23Z)
+
+- `screenshots/desk.sh` takes 13 views now, 26 pictures in about 3 min: new are GNOME Software at its first page and the on-screen keyboard in two halves in Russian. Both are in `README.md`.
+- GNOME Software scrolls down to its first row of programs by itself, and the icons there come from the network, which the test account cannot reach (grey squares). So `ptr.py` has a second command, `top`, that turns the wheel up, and the window ends above that row. The programs in its banner change with the day.
