@@ -128,8 +128,11 @@ fi
 
 [ -s "$TABLE" ] || { echo "x2-launch-notify: no programs found" >&2; exit 1; }
 
-# Wait for the desktop, then let the programs that start with it settle.
-until wlrctl toplevel list >/dev/null 2>&1; do sleep 2; done
+# Wait for the desktop, then let the programs that start with it settle. The
+# socket is looked for first: without one wlrctl aborts and leaves a core dump.
+display=${WAYLAND_DISPLAY:-wayland-0}
+case "$display" in /*) ;; *) display="${XDG_RUNTIME_DIR:-/tmp}/$display" ;; esac
+until [ -S "$display" ] && wlrctl toplevel list >/dev/null 2>&1; do sleep 2; done
 sleep "$QUIET"
 
 # One regular expression of all program paths; the folders that hold them.
