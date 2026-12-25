@@ -2964,4 +2964,12 @@ Owner's test of the rotation: passed.
 - Owner's test after a restart, sleep with the app open: the light goes off, passed. After it the camera in use shows its last picture and the other one black, in the copy of the app that was open during the sleep.
 - That is in the app's process, not in the drivers: after the wake the rear camera delivered 24 frames a second to it, but not even the sensor's colour bars showed in it. With the app closed, and no restart in between, `v4l2-ctl` got the bars from both sensors in both sizes at full rate, the same as before the sleep. The app (1.11.0) has no step that starts a stalled camera again: its capture loop waits on.
 - Owner's test, hibernation with the app closed: passed, both cameras.
-- Open: a run of the build script on the tablet itself, colours, the rear focus motor.
+- Open: colours, the rear focus motor.
+
+### Cameras: the build script on the tablet itself (25 Dec, 14:46Z to 14:50Z)
+
+- `camera/build-x2-camera.sh` of commit 4bf61cd, run as root in a transient unit with its work folder under `/home/agent/x2-setup`: `agent` has no network of its own. So the password prompts of a run as `user` were not part of this test.
+- Passed, 2 min 39 s with the download: source checksum OK, unpatched driver the same as the package's, modules installed.
+- Against the modules that passed the tests before: every section is the same except the build ID (20 bytes in each file). `built-for`, loader and service as before. The build packages are gone again, `/etc/apk/world` unchanged.
+- Backup of the modules before: `/home/agent/x2-setup/backup/x2-camera-modules.20261225-working`. Work folder removed.
+- The new files are loaded from the next restart on.
