@@ -91,6 +91,11 @@ commands run, output that mattered, decisions made.
   desktop shows its window, a headless test desktop included: never click or
   type in that window in a test (stray clicks reached the Brightness slider on
   23 Dec). To photograph a tab, start it with `X2_SETTINGS_TAB=<name>`.
+- Pictures in `screenshots/`: when `sh screenshots/take.sh check` says they are
+  out of date (run it before every commit), install the change on the tablet,
+  then `X2_HOST=agent@<tablet> sh screenshots/take.sh`, look at each changed
+  picture and commit them with the change. Never by hand, never from the owner's
+  desktop. A new visible part of the desktop gets a line in `desk.sh`.
 - BusyBox userland: `pgrep -c` is unsupported, `command -v a b` prints only
   the first, and `top` counts page cache as used memory (use `free -m`).
 

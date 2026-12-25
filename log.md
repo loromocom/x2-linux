@@ -2778,3 +2778,26 @@ Asked for: a run through the look for what still stands out, the cheap and often
 - Installed 23:28Z: `x2-vnc`, `x2-dock`, `x2-settings`, `x2-gestures`, the portrait layout. Backup: `20261223-small-default`. `x2-dock` is in use from the next login.
 - Not measured: what drawing the desktop a second time at a quarter of the pixels costs in battery.
 - Owner's tests passed (23 Dec): portrait keyboard; after a new login, 720p without switching it on, the touch lock screen, desk mode with sharing on, rotation. So the panel itself is not affected by the crash above.
+
+### Rotation with the keyboard cover on; pictures of the desktop (25 Dec, 00:24Z to 00:42Z)
+
+**Rotation**
+
+- Asked for: the screen turns with the tablet with the cover attached too.
+- `x2-tabletmode` (`setup-lxqt.sh`) tied both the on-screen keyboard and `x2-rotate` to tablet mode and went back to landscape when the cover came on. Now only the keyboard depends on the mode. `x2-rotate` runs unless the cover is closed or rotation is locked; the screen is no longer reset.
+- Closed cover: the helper is stopped, or the screen would turn while the tablet is carried. At the opening it reads the sensor anew. It then first waits for `x2-dock` to have the panel on again (desk mode), and leaves labwc alone when the screen is the right way up already.
+- Rotation lock: holds with the cover on as well. Before, attaching the cover brought landscape back in spite of it. `settings/x2-settings`: new wording, and unlocking starts the helper in both modes.
+- Test desktop, both scripts, stand-ins for the sensor and the cover's state: 10 checks pass (turned with the cover on, cover off and on while upright, closed and carried, opened, locked). Not tried there: desk mode, a real sensor.
+- Installed 00:36Z: `x2-rotate`, `x2-tabletmode`, `x2-settings`; equal to the last commit before. Backup: `20261225-rotate-with-cover`. In effect at the next change of the cover.
+- Not measured: what reading the sensor costs in battery with the cover on (before, only without it).
+
+**Pictures**
+
+- `screenshots/take.sh`: 22 pictures (11 views, dark and light) in about 100 s, shown in `README.md`; GitHub picks dark or light by the reader's theme. `desk.sh` runs on the tablet: a home made anew each time from the installed desktop configuration, made-up files, a fixed clock, a headless labwc.
+- That labwc has a mount namespace of its own, with a file in place of the cover's state (the panel opens the launcher, not the menu, without the cover) and of the backlight's value. So a picture does not depend on the tablet's state at the time.
+- Upkeep: `take.sh check` compares a checksum of the files that make the look with that of the last run; `AGENTS.md` says to run it before a commit. A second run of the first 16 (8 views) gave the same files to the byte except portrait-dark.jpg.
+- Without a physical size a headless screen gives the on-screen keyboard a height that is not quite the tablet's.
+
+- The window switcher is photographed with the keys `x2-gestures` sends, for one desktop and for both; the sign at a change of desktop with the keys held.
+
+Owner's test of the rotation: passed.

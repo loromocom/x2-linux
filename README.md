@@ -11,6 +11,67 @@ tablet as it is now: status, limitations, installation, tablet mode, battery
 life, sleep, troubleshooting. This repository is the source behind it: what
 the wiki explains, the files here do.
 
+## What it looks like
+
+Dark or light, as your own GitHub theme is; one switch on the tablet does the
+same for Qt and GTK programs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/programs-dark.jpg">
+  <img src="screenshots/programs-light.jpg" alt="Files and terminal (Qt) beside a text editor (GTK)">
+</picture>
+
+<table>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop-dark.jpg">
+  <img src="screenshots/desktop-light.jpg" alt="Desktop with the panel">
+</picture><br>Desktop</td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/start-menu-dark.jpg">
+  <img src="screenshots/start-menu-light.jpg" alt="Start menu">
+</picture><br>Start menu, with the keyboard cover on</td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/windows-dark.jpg">
+  <img src="screenshots/windows-light.jpg" alt="Window switcher">
+</picture><br>Window switcher: three fingers up</td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/windows-both-dark.jpg">
+  <img src="screenshots/windows-both-light.jpg" alt="Window switcher with the windows of both desktops">
+</picture><br>With the windows of both desktops: four fingers up</td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktops-dark.jpg">
+  <img src="screenshots/desktops-light.jpg" alt="Change of desktop">
+</picture><br>The other desktop: four fingers sideways</td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/settings-dark.jpg">
+  <img src="screenshots/settings-light.jpg" alt="Tablet settings, Screen tab">
+</picture><br>Tablet settings</td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/launcher-dark.jpg">
+  <img src="screenshots/launcher-light.jpg" alt="Launcher">
+</picture><br>Launcher, in the menu's place without the cover</td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/keyboard-dark.jpg">
+  <img src="screenshots/keyboard-light.jpg" alt="On-screen keyboard">
+</picture><br>On-screen keyboard</td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/keyboard-split-dark.jpg">
+  <img src="screenshots/keyboard-split-light.jpg" alt="On-screen keyboard in two halves">
+</picture><br>The keyboard in two halves, for the thumbs</td>
+</tr>
+</table>
+
+<img src="screenshots/portrait-dark.jpg" alt="Portrait, dark" width="49%"> <img src="screenshots/portrait-light.jpg" alt="Portrait, light" width="49%">
+
 ## What works
 
 Installed and in daily use since 18 December 2026:
@@ -19,9 +80,9 @@ Installed and in daily use since 18 December 2026:
   ten days of standby; hibernation (in testing); an 80% charge cap.
 - Keyboard cover: trackpad, top-row keys, lid close and open, cover unpowered
   while asleep.
-- Tablet mode: detection of the cover, on-screen keyboard, rotation in all
-  four orientations with touch and pen aligned, touch gestures, long-press
-  right-click.
+- Tablet mode: detection of the cover, on-screen keyboard, touch gestures,
+  long-press right-click. Rotation in all four orientations with touch and pen
+  aligned, with the keyboard cover on or off.
 - Lock screen for keyboard and for touch; the fingerprint reader wakes and
   unlocks with one touch.
 - A consistent dark or light look, a night light, a settings window for the
@@ -52,6 +113,7 @@ status and limitations pages say the same for readers.
 | `rescue-card/` | Refresh a bootable, encrypted rescue copy on the microSD card from a snapshot. |
 | `mdview/` | Show Markdown files formatted, in Firefox. |
 | `vnc/` | Share the tablet's screen over VNC, over Tailscale and on the networks the owner has marked; with tests. |
+| `screenshots/` | The pictures above and `take.sh`, which takes them all anew in a hidden test desktop on the tablet. |
 | `snapshot-tablet.sh` | Run on another machine: copies the tablet's files into `snapshots/` with a checksum. |
 | `docs/` | Design notes and plans for single features. |
 | `AGENTS.md`, `CLAUDE.md` | Briefing and ground rules for an AI coding agent; `CLAUDE.md` points at `AGENTS.md`. |
@@ -118,4 +180,6 @@ change or derive from:
   by Tsu Jan (Kvantum).
 - `appmenu/x2lxqt/x2menubar.cpp` and `.h`: LGPL-2.1-or-later, as
   lxqt-qtplugin.
+- `screenshots/*.jpg`: CC BY-SA 3.0, for the wallpaper in them ("butterfly" by
+  stefonarch, LXQt Project).
 - `fingerprint/crfpmoc-x2.patch`: the licence of libfprint (LGPL-2.1-or-later).
