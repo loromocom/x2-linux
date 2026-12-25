@@ -1,0 +1,88 @@
+#!/bin/sh
+# x2-camera: load the camera modules (camera/build-x2-camera.sh), at start by
+# x2-camera.service.
+#   x2-camera load     load them, if they were built for this very kernel
+#   x2-camera retry    the same, after a start that went down while loading
+#   x2-camera status   what is installed and loaded
+D=/lib/modules/$(uname -r)/updates/x2-camera
+S=/var/lib/x2-camera
+CCI=/sys/bus/platform/devices/ac4a000.cci
+fits() { [ -e "$D/built-for" ] && [ "$(cat "$D/built-for")" = "$(cat /proc/version)" ]; }
+
+# The camera bus has gone to sleep after its last transfer (it does after 1 s).
+settled() {
+    i=0
+    while [ $i -lt 25 ]; do
+        [ "$(cat "$CCI/power/runtime_status" 2>/dev/null)" = suspended ] && return 0
+        sleep 0.2; i=$((i + 1))
+    done
+    echo "the camera bus does not settle"
+}
+bound() { [ -e "/sys/bus/i2c/drivers/$1/$2" ]; }
+# The device of a sensor, by its address: the bus numbers are not fixed.
+device() { for n in "$CCI"/i2c-*/*-"$1"; do [ -e "$n" ] && basename "$n"; done; }
+# Loads a sensor's driver; if the sensor did not answer, asks again.
+sensor() { # driver, address
+    settled
+    modprobe "$1"
+    dev=$(device "$2")
+    [ -n "$dev" ] || { echo "$1: no device on the camera bus"; return 1; }
+    try=1
+    while ! bound "$1" "$dev"; do
+        [ $try -lt 4 ] || { echo "$1: no answer after $try tries"; return 1; }
+        settled
+        echo "$dev" >"/sys/bus/i2c/drivers/$1/bind" 2>/dev/null
+        try=$((try + 1))
+    done
+    echo "$1: found, try $try"
+}
+# Sub-devices appear only once the receiver has both sensors.
+ready() { [ -e /dev/v4l-subdev0 ]; }
+
+case "${1:-status}" in
+retry) rm -f "$S/loading"; exec "$0" load ;;
+load)
+    if [ -d /proc/device-tree/soc@0/camss@acb3000 ]; then echo "camera nodes are there already"; exit 0; fi
+    if ! fits; then
+        echo "no camera modules for this kernel: run camera/build-x2-camera.sh"
+        exit 0
+    fi
+    # Left behind only when the last try took the system down.
+    if [ -e "$S/loading" ]; then
+        echo "the last start went down while loading the camera modules: left out (x2-camera retry)"
+        exit 0
+    fi
+    mkdir -p "$S" && : >"$S/loading" && sync
+    # In this order. With everything at once the first transfer to the rear
+    # sensor, right after the bus controller had started, timed out (25 Dec).
+    ret=0
+    modprobe x2-camera-dt && modprobe i2c-qcom-cci || ret=1
+    if [ $ret = 0 ]; then
+        i=0
+        while [ $i -lt 25 ] && [ -z "$(device 0010)" ]; do sleep 0.2; i=$((i + 1)); done
+        sensor ov5675 0036 || ret=1
+        sensor ov8856 0010 || ret=1
+        modprobe qcom-camss || ret=1
+        i=0
+        while [ $i -lt 25 ] && ! ready; do sleep 0.2; i=$((i + 1)); done
+    fi
+    sleep 2
+    rm -f "$S/loading"; sync
+    if ready; then echo "cameras ready"; else echo "cameras NOT ready"; ret=1; fi
+    exit $ret ;;
+status)
+    if fits; then echo "modules: built for this kernel"
+    elif [ -e "$D/built-for" ]; then echo "modules: built for another kernel, run camera/build-x2-camera.sh"
+    else echo "modules: none for this kernel, run camera/build-x2-camera.sh"; fi
+    [ -e "$S/loading" ] && echo "left out: the last start went down while loading them"
+    for c in "front ov5675 0036" "rear ov8856 0010"; do
+        set -- $c
+        dev=$(device "$3")
+        if [ -n "$dev" ] && bound "$2" "$dev"; then
+            case "$(cat "$CCI"/i2c-*/"$dev"/power/runtime_status)" in active) use="in use" ;; *) use="idle, off" ;; esac
+            echo "$1 ($2): found, $use"
+        else echo "$1 ($2): not found"; fi
+    done
+    if ready; then echo "cameras: ready"; else echo "cameras: NOT ready"; fi ;;
+*) echo "usage: x2-camera load|retry|status" >&2; exit 2 ;;
+esac

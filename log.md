@@ -2904,3 +2904,64 @@ Owner's test of the rotation: passed.
 
 - `screenshots/desk.sh` takes 13 views now, 26 pictures in about 3 min: new are GNOME Software at its first page and the on-screen keyboard in two halves in Russian. Both are in `README.md`.
 - GNOME Software scrolls down to its first row of programs by itself, and the icons there come from the network, which the test account cannot reach (grey squares). So `ptr.py` has a second command, `top`, that turns the wheel up, and the window ends above that row. The programs in its banner change with the day.
+
+### Cameras: what is missing, and that it can be added (25 Dec, 13:08Z to 13:11Z, nothing changed on the tablet)
+
+- No `/dev/video*`, `/dev/media*` at all, so no camera program can work yet. The kernel package (6.18.54-r0) has `qcom-camss`, `i2c-qcom-cci` and the camera clock controller, but its `qcom-camss` has no entry for this chip (sc7180), there is no module for either sensor, and the device tree has only the four camera supplies: no receiver, no camera I2C bus, no sensors.
+- Sensors: rear OV8856 (I2C 0x10, 4 lanes, CSIPHY1), front OV5675 (0x36, 2 lanes, CSIPHY0). Both identified and streaming on this model in `chiba233/Trogdor-ipadOS` (`docs/plans/camera.md`). Wiring from the ChromeOS 5.4 kernel, `sc7180-trogdor-mipi-camera.dtsi`: clocks on gpio13/14, resets on gpio30 (front) and gpio29 (rear), supplies on gpio6/7. The rear focus motor's part and address are not in any public source found.
+- Drivers: `jesse-osiecki/trogdor-bootstrap`, `patches/kernel`, has the sc7180 receiver, camera bus and OV8856 patches for this kernel package at 6.18.40, made for the Lenovo Duet 3 (wormdingler), which has the same wiring.
+- Route without touching the boot partition: unsigned modules may be loaded (`sig_enforce` N, no lockdown, no module versions), and the kernel has `OF_DYNAMIC` with `of_changeset_*` and `of_fdt_unflatten_tree` exported (no overlays). A small module can add the camera nodes to the running system; a restart takes them away. The modules must be built with the kernel's own compiler (Alpine clang 23.1.6) because it checks indirect calls (kCFI).
+- Owner: yes to the build and to loading the modules for one session.
+
+### Cameras: both stream, loaded by hand for this session (25 Dec, 13:14Z to 13:22Z)
+
+- Built on another machine in an Alpine 3.25 arm64 container (clang 23.1.6) from the 6.18.54 source and the package's own config. Check of the method: the unpatched `qcom-camss` built this way is the same as the shipped one in code, data and constants.
+- Third-party patches 0008 to 0012 (receiver) and 0014 to 0017 (OV8856) apply to 6.18.54 as they are. The camera bus fixes among them are in 6.18.54 already, so the shipped `i2c-qcom-cci` is used.
+- New, folder `camera/`: `x2-camera-dt.dts` (the camera nodes) and `x2-camera-dt.c` (the module that adds them to the running system). It also skips the stop check of the camera AXI clock, which the third-party set does with a change to the kernel itself. The interrupt of the unused fourth port is ChromeOS's (461), not the patch's (448).
+- Installed on the tablet: `libcamera-tools`, `v4l-utils` (and `gtest` with them). Modules in `/home/agent/x2-setup/camera`, loaded with `insmod`; nothing in `/lib/modules`, nothing in the boot image, gone after a restart.
+- First load: the camera bus waited for ever for its pin settings (`devices_deferred`: wait for supplier `x2-cci1-sleep-state`). Nodes present at boot are marked as "not a device" when their parent's driver starts; nodes added later are not. The module now sets the mark itself (`FWNODE_FLAG_NOT_DEVICE`); this session was put right with a one-time helper, so the corrected module has not been loaded yet.
+- Test with the sensors' own colour bars only: OV5675 1296x972 and 2592x1944 at 30 fps, OV8856 1632x1224 and 3264x2448 at 24 fps. All four pictures right: every column constant, all eight colours, order GRBG. No kernel warnings.
+- PipeWire in the owner's session lists "Built-in Back Camera" and "Built-in Front Camera" without a restart of anything.
+- Known gaps: this libcamera has no tuning file for either sensor and no gain helper for the OV8856; the rear focus motor is not driven; sleep and hibernation with the modules loaded not tried.
+- Owner's test in the camera app: passed, both cameras. The light comes on with the front camera and not with the rear one; accepted. No node for it in any device tree, so it probably hangs on the front camera's supply.
+
+### Cameras: build script, loader and setup step, not installed yet (25 Dec, 13:26Z to 13:30Z)
+
+- `camera/build-x2-camera.sh`: source from kernel.org (sha256 checked), settings from Nura's pmaports, the patches, the four modules, installed into `/lib/modules/<release>/updates/x2-camera`. Before it goes on it builds the unpatched `qcom-camss` and compares code and data with the package's; a difference stops it. Tried in a fresh container without the install part: 47 s, check passed, same code as the modules tested on the tablet.
+- `camera/x2-camera` with `x2-camera.service` loads them at start. Two guards: modules built for another kernel (`/proc/version` compared) are not loaded; a start that goes down while loading leaves a mark, and the next one leaves the cameras out.
+- `setup-hardware.sh` step 20.
+- Installed on the tablet, 13:38Z, on the owner's yes: the four modules (built in the container by that script), `x2-camera`, `x2-camera.service` (enabled). `modinfo` finds the new `qcom-camss` in place of the package's, the other modules resolve as before, no failed units.
+
+### Cameras: the first start found only one of them; loading order (25 Dec, 13:38Z to 13:55Z)
+
+- After the restart the corrected module worked (the bus came up by itself), but no camera in the app: `i2c-qcom-cci: master 1 queue 0 timeout`, `ov8856 16-0010: failed to find sensor: -5`, 0.1 s after the bus controller had started. The receiver offers nothing until both sensors are there, so the front one was missing too.
+- With the bus idle again, `echo 16-0010 > /sys/bus/i2c/drivers/ov8856/bind` found the sensor at once, both cameras there without a restart. In the first session the steps had been seconds apart by hand.
+- Not a danger in use: 24 of 24 starts passed, front and rear, with the bus idle and with it held awake (colour bars). Only the first transfer after the controller's own start failed; why it is the rear line only is not known.
+- `x2-camera` now loads one after the other: nodes, bus, wait until it sleeps, front, wait, rear, receiver. A sensor that does not answer is asked up to three times more, and the journal says which try it was. `x2-camera.conf` keeps udev from loading the two sensor drivers by itself.
+- Its "ready" was wrong: it looked at `/dev/media0`, which is there without the sensors. It now looks for the sub-devices, and `status` names each camera.
+- Restart with this loader: both sensors found at the first try, cameras ready 22 s after the kernel's start, no errors in the kernel log. Owner's test: passed, both cameras.
+- `x2-hib-quiesce` left as it is: an idle camera has its clocks, power domains and supplies off already.
+- Open: sleep and hibernation with the modules loaded, a run of the build script on the tablet itself, colours, the rear focus motor.
+
+### Cameras: the light for the rear camera too (25 Dec, 13:57Z to 13:59Z, tested)
+
+- Asked by the owner. The light is taken to hang on the front camera's supply (gpio6, both front rails). In `x2-camera-dt.dts` the third supply of the rear sensor, a second mention of its own 1.8 V, now names the front camera's 1.8 V: it is on while the rear camera is in use, with the front sensor held in reset and without a clock.
+- Rebuilt with the script (check passed); only `x2-camera-dt.ko` changed, installed. Backup: `/home/agent/x2-setup/backup/x2-camera-dt.ko.20261225-before-light`. Works from the next restart on.
+- Owner's test after a restart: passed, the light is on with the rear camera too. So it does hang on that supply.
+- Open: sleep and hibernation with the modules loaded, a run of the build script on the tablet itself, colours, the rear focus motor.
+
+### Cameras: sleep and hibernation (25 Dec, 14:03Z to 14:24Z; tested)
+
+- Owner's tests: sleep with the app closed passed. Sleep with the app open: the light stayed on during the sleep, black picture after it, right again once the app was opened anew. After a hibernation: no picture in the app, `qcom-camss: VFE reset timeout`, `Failed to power up pipeline: -5`.
+- Hibernation, cause: the start-up kernel does not know the cameras and leaves their hardware settings at the defaults; the restored kernel takes them for being as it set them. Lost were:
+  - the trigger of all 11 camera interrupts (read from the interrupt controller, `GICD_ICFGR`: level, the kernel says edge; no other interrupt of the tablet differs). The short pulses were missed;
+  - eight pins: bus 17 to 20, clocks 13 and 14, resets 29 and 30 (`/sys/kernel/debug/gpio`: input, no function, pull down).
+- Not the clock controller, the first suspicion: its driver is built in, so the start-up kernel sets it up too.
+- Shown in the restored session with two one-time modules: triggers set again, the receiver answers, the sensors do not; pins set again, both sensors stream (14 of 16 starts, colour bars). The two failures, the first start of each camera, came with a warning in `call_s_stream`: after a failed start `qcom-camss` leaves its parts marked as running, and all starts before had failed.
+- Fix: `x2-camera-dt.ko` keeps the pins' settings before each sleep and puts pins and triggers back after it, before any driver runs (`register_syscore`).
+- Sleep with the app open, cause: neither sensor driver has a system sleep step, so clock and supplies stayed on. Patches 0018 and 0019 (own) switch the sensor off for the sleep and on after it. The stream is not started again: the app uses libcamera directly and would have to do that itself.
+- Built with the script (check passed), installed; backup of the modules before: `/home/agent/x2-setup/backup/x2-camera-modules.20261225-before-sleep-fix`. Works from the next restart on.
+- Owner's test after a restart, sleep with the app open: the light goes off, passed. After it the camera in use shows its last picture and the other one black, in the copy of the app that was open during the sleep.
+- That is in the app's process, not in the drivers: after the wake the rear camera delivered 24 frames a second to it, but not even the sensor's colour bars showed in it. With the app closed, and no restart in between, `v4l2-ctl` got the bars from both sensors in both sizes at full rate, the same as before the sleep. The app (1.11.0) has no step that starts a stalled camera again: its capture loop waits on.
+- Owner's test, hibernation with the app closed: passed, both cameras.
+- Open: a run of the build script on the tablet itself, colours, the rear focus motor.

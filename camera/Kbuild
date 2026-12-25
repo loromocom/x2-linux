@@ -1,0 +1,4 @@
+# Built by build-x2-camera.sh, which copies the two sensor drivers here from the
+# patched kernel source. qcom-camss is built in the kernel tree.
+obj-m := x2-camera-dt.o ov5675.o ov8856.o
+CFLAGS_x2-camera-dt.o := -I$(srctree)/drivers/clk/qcom

@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * The two cameras of the HP Chromebook x2 11 (google-coachz), which the
+ * mainline device tree leaves out. Compiled into x2-camera-dt.ko, which adds
+ * the nodes to the running system.
+ *
+ * Wiring: ChromeOS 5.4 kernel, sc7180-camera.dtsi and
+ * sc7180-trogdor-mipi-camera.dtsi. Receiver and bus nodes: after George Chan's
+ * and Jesse Osiecki's patches for the Lenovo Duet 3 (trogdor-bootstrap).
+ *
+ * Every label defined here carries a fixed phandle from 0x2001 on. A label of
+ * the base tree needs its path in /x2-paths; the module puts the phandle in.
+ */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,camcc-sc7180.h>
+#include <dt-bindings/clock/qcom,gcc-sc7180.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interconnect/qcom,sc7180.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/ {
+	x2-paths {
+		tlmm = "/soc@0/pinctrl@3500000";
+		gcc = "/soc@0/clock-controller@100000";
+		camcc = "/soc@0/clock-controller@ad00000";
+		apps_smmu = "/soc@0/iommu@15000000";
+		gem_noc = "/soc@0/interconnect@9680000";
+		config_noc = "/soc@0/interconnect@1500000";
+		camnoc_virt = "/soc@0/interconnect@ac00000";
+		vdda_csi_0p9 = "/soc@0/rsc@18200000/regulators-0/ldo4";
+		vdda_csi_1p25 = "/soc@0/rsc@18200000/regulators-1/ldo3";
+		pp1800_uf_cam = "/pp1800-uf-cam-regulator";
+		pp2800_uf_cam = "/pp2800-uf-cam-regulator";
+		pp1800_wf_cam = "/pp1800-wf-cam-regulator";
+		pp2800_wf_cam = "/pp2800-wf-cam-regulator";
+	};
+
+	fragment@0 {
+		target-path = "/soc@0/pinctrl@3500000";
+		__overlay__ {
+			cci0_default: x2-cci0-default-state {
+				phandle = <0x2001>;
+				pins = "gpio17", "gpio18";
+				function = "cci_i2c";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+			cci0_sleep: x2-cci0-sleep-state {
+				phandle = <0x2002>;
+				pins = "gpio17", "gpio18";
+				function = "cci_i2c";
+				drive-strength = <2>;
+				bias-pull-down;
+			};
+			cci1_default: x2-cci1-default-state {
+				phandle = <0x2003>;
+				pins = "gpio19", "gpio20";
+				function = "cci_i2c";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+			cci1_sleep: x2-cci1-sleep-state {
+				phandle = <0x2004>;
+				pins = "gpio19", "gpio20";
+				function = "cci_i2c";
+				drive-strength = <2>;
+				bias-pull-down;
+			};
+			cam_mclk0: x2-cam-mclk0-state {
+				phandle = <0x2005>;
+				pins = "gpio13";
+				function = "cam_mclk";
+				drive-strength = <2>;
+				bias-disable;
+			};
+			cam_mclk1: x2-cam-mclk1-state {
+				phandle = <0x2006>;
+				pins = "gpio14";
+				function = "cam_mclk";
+				drive-strength = <2>;
+				bias-disable;
+			};
+			uf_cam_rst: x2-uf-cam-rst-state {
+				phandle = <0x2007>;
+				pins = "gpio30";
+				function = "gpio";
+				drive-strength = <2>;
+				bias-disable;
+			};
+			wf_cam_rst: x2-wf-cam-rst-state {
+				phandle = <0x2008>;
+				pins = "gpio29";
+				function = "gpio";
+				drive-strength = <2>;
+				bias-disable;
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc@0";
+		__overlay__ {
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			camss@acb3000 {
+				compatible = "qcom,sc7180-camss";
+				reg = <0 0xacb3000 0 0x1000>,
+				      <0 0xacba000 0 0x1000>,
+				      <0 0xacc8000 0 0x1000>,
+				      <0 0xac65000 0 0x1000>,
+				      <0 0xac66000 0 0x1000>,
+				      <0 0xac67000 0 0x1000>,
+				      <0 0xac68000 0 0x1000>,
+				      <0 0xacaf000 0 0x4000>,
+				      <0 0xacb6000 0 0x4000>,
+				      <0 0xacc4000 0 0x4000>;
+				reg-names = "csid0", "csid1", "csid2",
+					    "csiphy0", "csiphy1", "csiphy2", "csiphy3",
+					    "vfe0", "vfe1", "vfe_lite";
+
+				clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
+					 <&camcc CAM_CC_CPAS_AHB_CLK>,
+					 <&camcc CAM_CC_IFE_0_CSID_CLK>,
+					 <&camcc CAM_CC_IFE_1_CSID_CLK>,
+					 <&camcc CAM_CC_IFE_LITE_CSID_CLK>,
+					 <&camcc CAM_CC_CSIPHY0_CLK>,
+					 <&camcc CAM_CC_CSI0PHYTIMER_CLK>,
+					 <&camcc CAM_CC_CSIPHY1_CLK>,
+					 <&camcc CAM_CC_CSI1PHYTIMER_CLK>,
+					 <&camcc CAM_CC_CSIPHY2_CLK>,
+					 <&camcc CAM_CC_CSI2PHYTIMER_CLK>,
+					 <&camcc CAM_CC_CSIPHY3_CLK>,
+					 <&camcc CAM_CC_CSI3PHYTIMER_CLK>,
+					 <&gcc GCC_CAMERA_AHB_CLK>,
+					 <&gcc GCC_CAMERA_HF_AXI_CLK>,
+					 <&camcc CAM_CC_SOC_AHB_CLK>,
+					 <&camcc CAM_CC_IFE_0_AXI_CLK>,
+					 <&camcc CAM_CC_IFE_0_CLK>,
+					 <&camcc CAM_CC_IFE_0_CPHY_RX_CLK>,
+					 <&camcc CAM_CC_IFE_1_AXI_CLK>,
+					 <&camcc CAM_CC_IFE_1_CLK>,
+					 <&camcc CAM_CC_IFE_1_CPHY_RX_CLK>,
+					 <&camcc CAM_CC_IFE_LITE_CLK>,
+					 <&camcc CAM_CC_IFE_LITE_CPHY_RX_CLK>;
+				clock-names = "camnoc_axi", "cpas_ahb",
+					      "csi0", "csi1", "csi2",
+					      "csiphy0", "csiphy0_timer",
+					      "csiphy1", "csiphy1_timer",
+					      "csiphy2", "csiphy2_timer",
+					      "csiphy3", "csiphy3_timer",
+					      "gcc_camera_ahb", "gcc_camera_axi",
+					      "soc_ahb",
+					      "vfe0_axi", "vfe0", "vfe0_cphy_rx",
+					      "vfe1_axi", "vfe1", "vfe1_cphy_rx",
+					      "vfe_lite", "vfe_lite_cphy_rx";
+
+				interrupts = <GIC_SPI 464 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 466 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 473 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 477 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 478 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 479 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 461 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 465 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 467 IRQ_TYPE_EDGE_RISING>,
+					     <GIC_SPI 472 IRQ_TYPE_EDGE_RISING>;
+				interrupt-names = "csid0", "csid1", "csid2",
+						  "csiphy0", "csiphy1", "csiphy2", "csiphy3",
+						  "vfe0", "vfe1", "vfe_lite";
+
+				iommus = <&apps_smmu 0x820 0x0>,
+					 <&apps_smmu 0x840 0x0>,
+					 <&apps_smmu 0x860 0x0>;
+
+				interconnects = <&gem_noc MASTER_APPSS_PROC 0
+						 &config_noc SLAVE_CAMERA_CFG 0>,
+						<&camnoc_virt MASTER_CAMNOC_HF0_UNCOMP 0
+						 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>,
+						<&camnoc_virt MASTER_CAMNOC_HF1_UNCOMP 0
+						 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>,
+						<&camnoc_virt MASTER_CAMNOC_SF_UNCOMP 0
+						 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>;
+				interconnect-names = "cam_ahb", "cam_hf_0_camnoc",
+						     "cam_hf_1_camnoc", "cam_sf_camnoc";
+
+				power-domains = <&camcc IFE_0_GDSC>,
+						<&camcc IFE_1_GDSC>,
+						<&camcc TITAN_TOP_GDSC>;
+				power-domain-names = "ife0", "ife1", "top";
+
+				vdda-phy-supply = <&vdda_csi_0p9>;
+				vdda-pll-supply = <&vdda_csi_1p25>;
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					port@0 {
+						reg = <0>;
+						csiphy0_ep: endpoint {
+							phandle = <0x2009>;
+							clock-lanes = <7>;
+							data-lanes = <0 1>;
+							remote-endpoint = <&uf_cam_ep>;
+						};
+					};
+					port@1 {
+						reg = <1>;
+						csiphy1_ep: endpoint {
+							phandle = <0x200a>;
+							clock-lanes = <7>;
+							data-lanes = <0 1 2 3>;
+							remote-endpoint = <&wf_cam_ep>;
+						};
+					};
+					port@2 {
+						reg = <2>;
+					};
+					port@3 {
+						reg = <3>;
+					};
+				};
+			};
+
+			/* "qcom,msm8996-cci" is what the shipped i2c-qcom-cci knows */
+			cci@ac4a000 {
+				compatible = "qcom,sc7180-cci", "qcom,msm8996-cci";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				reg = <0 0x0ac4a000 0 0x1000>;
+				interrupts = <GIC_SPI 468 IRQ_TYPE_EDGE_RISING>;
+				power-domains = <&camcc TITAN_TOP_GDSC>;
+				clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
+					 <&camcc CAM_CC_SOC_AHB_CLK>,
+					 <&camcc CAM_CC_SLOW_AHB_CLK_SRC>,
+					 <&camcc CAM_CC_CPAS_AHB_CLK>,
+					 <&camcc CAM_CC_CCI_0_CLK>,
+					 <&camcc CAM_CC_CCI_0_CLK_SRC>;
+				clock-names = "camnoc_axi", "soc_ahb", "slow_ahb_src",
+					      "cpas_ahb", "cci", "cci_src";
+				assigned-clocks = <&camcc CAM_CC_CCI_0_CLK>;
+				assigned-clock-rates = <37500000>;
+				pinctrl-names = "default", "sleep";
+				pinctrl-0 = <&cci0_default &cci1_default>;
+				pinctrl-1 = <&cci0_sleep &cci1_sleep>;
+
+				i2c-bus@0 {
+					reg = <0>;
+					clock-frequency = <400000>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					/* front: 5 MP, fixed focus */
+					camera@36 {
+						compatible = "ovti,ov5675";
+						reg = <0x36>;
+						power-domains = <&camcc TITAN_TOP_GDSC>;
+						clocks = <&camcc CAM_CC_MCLK0_CLK>;
+						assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
+						assigned-clock-rates = <19200000>;
+						reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
+						pinctrl-names = "default";
+						pinctrl-0 = <&cam_mclk0>, <&uf_cam_rst>;
+						avdd-supply = <&pp2800_uf_cam>;
+						dovdd-supply = <&pp1800_uf_cam>;
+						dvdd-supply = <&pp1800_uf_cam>;
+						orientation = <0>;
+						rotation = <0>;
+
+						port {
+							uf_cam_ep: endpoint {
+								phandle = <0x200b>;
+								data-lanes = <1 2>;
+								link-frequencies = /bits/ 64 <450000000>;
+								remote-endpoint = <&csiphy0_ep>;
+							};
+						};
+					};
+				};
+
+				i2c-bus@1 {
+					reg = <1>;
+					clock-frequency = <400000>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					/* rear: 8 MP */
+					camera@10 {
+						compatible = "ovti,ov8856";
+						reg = <0x10>;
+						power-domains = <&camcc TITAN_TOP_GDSC>;
+						clocks = <&camcc CAM_CC_MCLK1_CLK>;
+						clock-names = "xvclk";
+						clock-frequency = <19200000>;
+						assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+						assigned-clock-rates = <19200000>;
+						reset-gpios = <&tlmm 29 GPIO_ACTIVE_LOW>;
+						pinctrl-names = "default";
+						pinctrl-0 = <&cam_mclk1>, <&wf_cam_rst>;
+						avdd-supply = <&pp2800_wf_cam>;
+						dovdd-supply = <&pp1800_wf_cam>;
+						/*
+						 * Really pp1800_wf_cam too. The front camera's supply
+						 * stands here so that it is on while the rear camera
+						 * is in use: the light beside the front lens hangs on
+						 * it. The front sensor stays in reset meanwhile.
+						 */
+						dvdd-supply = <&pp1800_uf_cam>;
+						orientation = <1>;
+						rotation = <0>;
+
+						port {
+							wf_cam_ep: endpoint {
+								phandle = <0x200c>;
+								data-lanes = <1 2 3 4>;
+								link-frequencies = /bits/ 64 <360000000 180000000>;
+								remote-endpoint = <&csiphy1_ep>;
+							};
+						};
+					};
+				};
+			};
+		};
+	};
+};

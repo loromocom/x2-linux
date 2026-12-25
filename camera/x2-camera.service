@@ -1,0 +1,11 @@
+[Unit]
+Description=x2: the two cameras
+After=systemd-modules-load.service local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/x2-camera load
+
+[Install]
+WantedBy=multi-user.target

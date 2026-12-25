@@ -95,13 +95,15 @@ Installed and in daily use since 18 December 2026:
   aligned, with the keyboard cover on or off.
 - Lock screen for keyboard and for touch; the fingerprint reader wakes and
   unlocks with one touch.
+- Both cameras (photos and video), with modules built for the running kernel;
+  to be built again after each kernel update (`camera/README.md`).
 - A consistent dark or light look, a night light, a settings window for the
   tablet's own switches, external displays and docks.
 
 Not working or not possible: telling the folded-back cover apart, switching
-the pen charger off, a shorter developer screen at boot. The cameras are
-untried. The current state is the table at the top of `PLAN.md`; the wiki's
-status and limitations pages say the same for readers.
+the pen charger off, a shorter developer screen at boot. The rear camera's
+lens is not focused. The current state is the table at the top of `PLAN.md`; the wiki's status and limitations pages say the same
+for readers.
 
 ## What is here
 
@@ -115,6 +117,7 @@ status and limitations pages say the same for readers.
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them. |
 | `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
+| `camera/` | The two cameras: build script for the kernel modules, the module that adds the camera nodes, the loader. |
 | `nightlight/`, `idle/`, `squeekboard/` | Night light helper, display-off when idle, on-screen keyboard layouts. |
 | `fingerprint/` | Patch for libfprint's ChromeOS fingerprint driver; tests for the reader's part of the sleep hook. |
 | `hibernate/` | Helpers from the hibernation work. |

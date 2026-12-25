@@ -2734,5 +2734,28 @@ EOF
     fi
 fi
 
+echo "== 20. cameras (skip with X2_CAMERA=0)"
+# The kernel package has no driver for this chip's camera receiver, none for
+# the two sensors, and no camera in the device tree. camera/build-x2-camera.sh
+# builds the four modules that add them, for the running kernel, and installs
+# them beside the package's own (/lib/modules/<release>/updates/x2-camera);
+# x2-camera.service loads them at start. Nothing in the boot image changes.
+# After a kernel update: run camera/build-x2-camera.sh again, after the restart
+# into the new kernel. Until then there are no cameras, and nothing else is
+# affected. State: x2-camera status. Detail: camera/README.md.
+# Off switch:  sudo systemctl disable x2-camera   (and a restart)
+if [ "${X2_CAMERA:-1}" != 0 ]; then
+    here=$(cd "$(dirname "$0")" && pwd)
+    if [ -e "$here/camera/build-x2-camera.sh" ]; then
+        if /usr/local/sbin/x2-camera status 2>/dev/null | grep -q 'built for this kernel'; then
+            echo "   built for this kernel already"
+        else
+            sh "$here/camera/build-x2-camera.sh" || echo "   the camera modules were NOT built (see above)" >&2
+        fi
+    else
+        echo "note: the folder camera/ is not beside this script; no cameras"
+    fi
+fi
+
 echo
 echo "Done."
