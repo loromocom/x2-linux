@@ -67,6 +67,16 @@ same for Qt and GTK programs.
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/keyboard-split-dark.jpg">
   <img src="screenshots/keyboard-split-light.jpg" alt="On-screen keyboard in two halves">
 </picture><br>The keyboard in two halves, for the thumbs</td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/keyboard-russian-dark.jpg">
+  <img src="screenshots/keyboard-russian-light.jpg" alt="On-screen keyboard in two halves, Russian">
+</picture><br>The same in Russian</td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/software-dark.jpg">
+  <img src="screenshots/software-light.jpg" alt="GNOME Software">
+</picture><br>Software manager (GNOME Software)</td>
 </tr>
 </table>
 
