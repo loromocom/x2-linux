@@ -2973,3 +2973,21 @@ Owner's test of the rotation: passed.
 - Against the modules that passed the tests before: every section is the same except the build ID (20 bytes in each file). `built-for`, loader and service as before. The build packages are gone again, `/etc/apk/world` unchanged.
 - Backup of the modules before: `/home/agent/x2-setup/backup/x2-camera-modules.20261225-working`. Work folder removed.
 - The new files are loaded from the next restart on.
+
+### Docker image from a snapshot; new snapshot, rescue card refreshed again (25 Dec, 15:17Z to 15:46Z)
+
+**`snapshot-image.sh` (new)**
+
+- Makes `x2-tablet:<date>` and `x2-tablet:latest` from a snapshot, on an arm64 machine with Docker. The archive goes into `docker import` as a filtered stream, so what is left out is in no layer: homes, root's home, network connections, SSH host keys, Bluetooth, fingerprints, Tailscale's state, password hashes, logs, `agent`'s sudo rule.
+- It stops if the package list differs from the snapshot's or if a private file is found in the image.
+- First filter was wrong: `./root/*` in `bsdtar` also matched `/etc/crontabs/root`, and `/*` took the directory itself along. Patterns now start with `^` and end with `/?*`; every system path compared with the archive, only the intended ones are missing.
+- Tried in the image: package lists fetched, `labwc` 0.20.3 on the headless backend with a picture by `grim`. For builds and tests without a screen; the kernel is Docker's and systemd does not run.
+
+**Snapshot and card**
+
+- `./snapshot-tablet.sh`: `snapshots/x2-11-20261225-….tar.gz` (taken 15:25Z), 1.7 GB, 84,359 entries, SHA-256 `af4beb4d4cd8e26d6240d1e3e99f36f7d44e578ac9442742990ac39b05c5a239`, matches what the tablet sent. It has the cameras in it. Image from it: 1056 packages, as on the tablet.
+- Card, after `lsblk` was shown: only the copy of this morning was on it. `prepare`, unpacking (the checksum as received equals the archive's), read-back against the archive with the page cache dropped: exit 0, no differences.
+- The first read-back was stopped and done again: `sync` before the cache drop took over 2 min, and the reading had started before it was through. Wait for `drop_caches` to return first.
+- `finish`: kernel image 31,662,080 bytes, the size of the internal one, reads back equal, the card's IDs and no `resume=` in its command line. `close`: unmounted and locked.
+- Older snapshots deleted (owner: keep only the newest): 16 Dec (two), 17 Dec, 20 Dec, 25 Dec 09:26Z.
+- Open: boot test of the card.

@@ -128,6 +128,7 @@ for readers.
 | `vnc/` | Share the tablet's screen over VNC, over Tailscale and on the networks the owner has marked; with tests. |
 | `screenshots/` | The pictures above and `take.sh`, which takes them all anew in a hidden test desktop on the tablet. |
 | `snapshot-tablet.sh` | Run on another machine: copies the tablet's files into `snapshots/` with a checksum. |
+| `snapshot-image.sh` | Makes a local Docker image of the tablet's system from a snapshot, without the private files, for builds and tests. |
 | `docs/` | Design notes and plans for single features. |
 | `AGENTS.md`, `CLAUDE.md` | Briefing and ground rules for an AI coding agent; `CLAUDE.md` points at `AGENTS.md`. |
 
