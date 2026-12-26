@@ -24,7 +24,11 @@
 #                                   x2-vnc-networks
 #   x2-setting hibernate            save memory to /swapfile and power off, after
 #                                   checking that the boot image knows where the
-#                                   file is (setup-hardware.sh, step 17)
+#                                   file is (setup-hardware.sh, step 17), and
+#                                   that it has started (x2-hib-ready)
+#   x2-setting updates-check        see what a system update would do. Installing
+#                                   one is not offered here, on purpose: that asks
+#                                   for the password (x2.update.policy)
 hibernate() {
     off=
     for x in $(cat /proc/cmdline); do
@@ -41,6 +45,8 @@ hibernate() {
     if [ -n "$mem" ] && [ "$mem" -lt 8382464 ]; then
         echo "Hibernation: this session began after a crash or a forced restart and could not be resumed. Restart first." >&2; exit 1
     fi
+    # An update has rewritten the start-up image: restart first (it says so).
+    if [ -x /usr/local/sbin/x2-hib-ready ]; then /usr/local/sbin/x2-hib-ready || exit 1; fi
     exec systemctl hibernate
 }
 # True when asked from a remote login (SSH).
@@ -117,5 +123,6 @@ case "$1 $2" in
     "mic off")          mic off ;;
     "sudoless off")     exec /usr/local/sbin/x2-sudoless off ;;
     "hibernate ")       hibernate ;;
-    *) echo "usage: x2-setting cover-sleep|bt-sleep|charge-cap|mic|ssh on|off, or: share-network on|off UUID, or: restart gestures, or: sudoless off, or: hibernate" >&2; exit 2 ;;
+    "updates-check ")   exec /usr/local/sbin/x2-update check ;;
+    *) echo "usage: x2-setting cover-sleep|bt-sleep|charge-cap|mic|ssh on|off, or: share-network on|off UUID, or: restart gestures, or: sudoless off, or: hibernate, or: updates-check" >&2; exit 2 ;;
 esac

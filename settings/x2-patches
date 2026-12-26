@@ -1,0 +1,17 @@
+# Our own builds and what they are good for: read by x2-update when one of these
+# packages gets a new version. Then the result of the update names what may be lost
+# until our build has been looked at again, and how to see on the tablet whether
+# the new version still needs it. A patch that is no longer needed is dropped, the
+# others are carried over; the version here is then the new one.
+# package | version made for | what may be lost | how to test | file to put aside
+labwc|0.20.3|touch after the pen has come near|hold a finger on the screen, bring the pen close, then tap a title bar|
+labwc|0.20.3|dragging Software and Tablet settings by their title bar with a finger|drag one of them|
+labwc|0.20.3|the pointer over screen sharing on a turned screen|turn the screen and move the pointer from the other computer|
+labwc|0.20.3|night light|switch it on|
+wlroots0.20|0.20.2|night light and the touch fixes|the same as for labwc|
+lxqt-panel|2.4.0|the panel's fixes (menus in a group's list, the panel brought back by finger)|right-click a window in a group's list|/usr/local/bin/lxqt-panel
+libdbusmenu-lxqt|0.4.0|nothing at once, our panel has its own copy|see "Library newer than 0.4.0" in PLAN.md|
+libfprint|1.94.9|nothing at once, our own build stays in use|unlock by fingerprint|
+fprintd|1.94.5|the fingerprint reader, if it does not fit our libfprint|unlock by fingerprint|
+qt6-qtbase|6.12.1|program menus in the title bar|tap the menu button in the terminal's title bar|
+linux-postmarketos-qcom-sc7180|6.18.54|the cameras, until they are built again|after the restart: Rebuild, in Tablet settings|

@@ -33,7 +33,7 @@ $ssh "$X2_HOST" 'mkdir -p x2-setup/screenshots && cat > x2-setup/screenshots/des
 $ssh "$X2_HOST" 'cat > x2-setup/screenshots/ptr.py' < screenshots/ptr.py
 $ssh "$X2_HOST" 'sh x2-setup/screenshots/desk.sh dark && sh x2-setup/screenshots/desk.sh light'
 $ssh "$X2_HOST" 'cd x2-setup/screenshots/shots && tar cf - *.png' | tar xf - -C "$new"
-[ "$(ls "$new"/*.png | wc -l)" -eq 26 ] || { echo "not all 26 pictures came; nothing replaced"; exit 1; }
+[ "$(ls "$new"/*.png | wc -l)" -eq 28 ] || { echo "not all 28 pictures came; nothing replaced"; exit 1; }
 for f in "$new"/*.png; do
     sips -s format jpeg -s formatOptions 85 "$f" --out "screenshots/$(basename "$f" .png).jpg" >/dev/null
 done

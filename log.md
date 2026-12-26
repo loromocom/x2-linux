@@ -3011,3 +3011,48 @@ Owner's test of the rotation: passed.
 - `screenshots/desk.sh` copies the tablet's panel settings, so it now sets `hidable=false` in the test desktop's copy: the pictures show what the repository installs.
 - First run not used: with the encrypted rescue card in the slot, the file manager of the test desktop asked for its passphrase, and the window stood in most pictures. `desk.sh` now switches mounting at start, mounting of removable media and autorun off in the test desktop's copy of `pcmanfm-qt`'s settings. Nothing was entered; no partition of the card was mounted (`lsblk`).
 - Second run: 26 pictures, 14 changed: Camera and Darktable in the launcher, Camera among the start menu's favourites, the software manager's program of the day, the free disk space. `take.sh check`: up to date.
+
+### Package upgrade; how GNOME Software updates; design for our own (26 Dec, 20:56Z to 21:17Z)
+
+**Upgrade**
+
+- Pending: 14 packages, no kernel, nothing of which we have an own build. `busybox` 1.38.0-r9 to r13 (4 packages; security fixes in `wget`, `awk`, `ash`), `apk-tools` and `libapk` 3.0.12 to 3.0.15, `shadow` 4.20.5 (security), `openexr` 3.4.19 (4 packages, security), `libtasn1` 4.21.0-r1, `depthcharge-tools` 0.7.1 (2 packages; it builds the kernel image, and its change concerns the `gru` boards only).
+- Checked first: the 14 packages downloaded, their file lists against the folders that trigger a rebuild of the start-up image: no match.
+- Owner: yes. `apk upgrade` in a transient unit: exit 0, 14 upgraded. Kernel image unchanged and equal to the partition, same units running, none failed, nothing left to upgrade, no new `.apk-new` file. Log and package lists: `/home/agent/x2-setup/upgrade-20261226`.
+
+**GNOME Software**
+
+- `apk update` only fetches the lists; what is new: `apk list --upgradable`.
+- Software's list had 16 packages: the 14 and `xkeyboard-config` with its translations, 99992.48-r0 (Nura's build, no longer in any repository) to 2.49-r0 (Alpine's). That is what `apk upgrade --available` does; plain `apk upgrade` leaves them. Left as they are.
+- It installs without a password (polkit rule for `wheel`) and does not name the packages. Core dumps: the app eight times from 16 to 18 Dec, `apk-polkit-server` once (18 Dec); none since.
+- Gaps found, with any way of updating: nothing stops a hibernation between a kernel update and the restart (arm64 refuses the image of another kernel; from its source, not tried); our panel has no guard against a newer packaged one, unlike labwc.
+
+**Design:** `docs/superpowers/specs/2026-12-26-updates-design.md`, an Updates section in Tablet settings. Approved by the owner; built below. Added after it: how our own patches are looked at again when their package changes. For labwc: 0.20.3 is the newest release, and the main branch's `touch.c` has no handler for a cancelled touch yet. Build plan: `docs/superpowers/plans/2026-12-26-updates.md`.
+- Found for the plan: `apk --network=no --simulate upgrade --available` with a cache of two packages would remove 258 packages, since everything not in the cache counts as gone; `apk cache download` fetches every installed package, not only the new ones (stopped, scratch folder removed). When the mirrors do not answer, `apk update` counts them as "unavailable" and goes on. A rebuild of the start-up image names each of our hooks in `/var/log/apk.log`.
+
+### Rescue card: boot test passed (26 Dec)
+
+- Owner's test of the card as refreshed on 25 Dec, 15:25Z: it starts, and both cameras and the light work. Closes the boot test left open on 25 Dec.
+
+### Updates in Tablet settings: built, reviewed, installed (26 Dec, to 22:06Z)
+
+Tasks 1 to 6 of the build plan.
+
+- `hibernate/x2-hib-ready`: refuses hibernation when the start-up image is newer than this start. Asked by `systemd-hibernate.service`, by `x2-setting hibernate` and before the sleep hook sets its alarm for hibernation.
+- `settings/x2-update` (root): `check` fetches the lists and writes down what an update would do; `install PLAN` installs only the list that was shown, in a unit of its own that holds off sleep. Before: charger or 30%, free space, the new packages' files against the folders that rebuild the start-up image, a copy of the start-up image that is known to start. After: partition against image, our parts and `resume_offset` in the new image, services, new settings files.
+- `settings/x2-patches`: our own builds with the version each was made for; a newer package gives a note on what may be lost and how to test it. An outdated own `lxqt-panel` is put aside.
+- Rows under "Updates" in the Help tab; `x2-settings remind` weekly by a user timer. Installing asks for the password (`x2.update.policy`), looking does not. GNOME Software's own offer of system updates is switched off by `setup-lxqt.sh`. `setup-hardware.sh` keeps a copy of `camera/` on the tablet for "Rebuild".
+- Tests first, each seen to fail: 132 new ones (8, 85, 39). All ten suites of the repository pass.
+- Review by a second agent, three rounds: ten important findings in the first, one in the second, none in the third; all fixed with a test each. The main ones: problems of the last update were hidden behind "Up to date"; "Do not restart" stood behind less serious ones, and stood there wrongly when `apk` had installed nothing; Restart was offered after an update that broke off; an unexpected error lost the result; the weekly notification would have ended with its service; our panel was put aside although `apk` had failed.
+- Found on the tablet before installing: the trigger of `postmarketos-mkinitfs` also fires for files further down than its folders. `fuse3-udev` has one file, in `/usr/lib/udev/rules.d`, and its installation on 19 Dec rebuilt the start-up image. The forecast now counts every folder on the way to a file. As assumed: names from `apk fetch --pkgname-spec`, `tar -tzf` of BusyBox on a package (exit 0), `/dev/disk/by-partuuid/<kern_guid>` is `mmcblk1p1`, all four of our files in `/etc/mkinitfs` are named in `/var/log/apk.log`.
+
+Installed on the tablet (backup of the four replaced files: `/home/agent/x2-setup/updates-20261226/old`): `x2-hib-ready`, `x2-update`, `x2-patches`, `x2.update.policy`, `x2-setting`, `x2-settings`, the sleep hook, `systemd-hibernate.service`, a copy of `camera/`, the user timer; `org.gnome.software allow-updates` is `false`. All equal to the repository's.
+
+- `x2-setting updates-check` from the owner's account: 0 changes, as `apk --simulate upgrade` says; `xkeyboard-config` and its translations listed as in no repository any more.
+- `x2-update install 000000000000`: refused in its own unit, with the inhibitor on sleep, lid and shutdown listed meanwhile; packages and start-up image unchanged. `x2-hib-ready`: exit 0; a copy of it pointed at a newer file refuses, at an older one not. No failed units.
+- The rows in the hidden test desktop with made-up states (nothing to do, a list, a new kernel, the question before Install, a failed check, a restart waiting, an update that broke off): as designed. New picture `updates` in `screenshots/`; the other 26 came out the same.
+- Owner's test 1 (Check from the window): passed, "Up to date", the window stays usable.
+- Owner's test 2 (GNOME Software, after a restart): passed. Nothing about system updates; programs install. Audacity installed from it; recording works with the microphone switched on, not with it off.
+- Software gives no Open button for a program whose launcher entry is for another desktop (`kinfocenter`: `OnlyShowIn=KDE`). Its catalogue does not carry that line, so it cannot hide such programs by it. Its setting `compatible-projects` without `KDE` would hide by project instead: 166 programs, Krita and Kdenlive among them. Left as it is. `kinfocenter` removed again with the 77 packages it had brought; start-up image unchanged.
+- Open: the owner's other tests (plan, task 7). Not tried: a real installation, the lid closed during one, a hibernation refused by `systemd-hibernate.service`, the weekly notification, the way back from `/var/lib/x2-update/before`.
+- Left as they are: no message when an installation has waited two minutes for a check and gives up; "not rebuilt" leaves the first row at a restart; a stray file in the `/etc/mkinitfs` folders counts as a missing part of ours.

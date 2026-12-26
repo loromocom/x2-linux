@@ -1,0 +1,677 @@
+#!/usr/bin/env python3
+"""x2-update: system updates for this tablet, behind "Updates" in Tablet settings.
+
+  x2-update check           fetch the package lists and note what an update would do
+  x2-update status          what is known, in words (needs no root)
+  x2-update install PLAN    install it, in a systemd unit of its own; PLAN is the
+                            checksum of the list that was shown: nothing else goes on
+
+It is "apk upgrade" with the things around it that apk cannot know: that a new
+kernel takes the cameras along until they are built again, that some programs here
+are our own builds (/usr/local/share/x2-patches), that the start-up image must
+still have our parts in it. What it finds out it writes to
+/var/lib/x2-update/state.json, which the settings window reads.
+
+Only plain "apk upgrade" installs anything. "--available" would also exchange
+packages whose version is in no repository any more; it is used with "--simulate",
+to list them. With "--network=no" as well, apk planned to remove 258 packages
+(26 Dec 2026): never use that here.
+
+Installed as /usr/local/sbin/x2-update by setup-lxqt.sh (step 8j).
+Tests: settings/test_x2_update.py. Design:
+docs/superpowers/specs/2026-12-26-updates-design.md
+"""
+import contextlib
+import datetime
+import fcntl
+import filecmp
+import fnmatch
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import namedtuple
+
+ROOT = ""                   # the tests' scratch folder
+DATA = "/var/lib/x2-update"
+STATE = DATA + "/state.json"
+CACHE = DATA + "/cache"
+BEFORE = DATA + "/before"           # what the tablet started from before an update
+LOG = "/var/log/x2-update.log"
+APK_LOG = "/var/log/apk.log"        # apk's own, with what the packages' scripts said
+LOCK = "/run/x2-update.lock"
+UNIT = "x2-update-install"
+SELF = "/usr/local/sbin/x2-update"
+READY = "/usr/local/sbin/x2-hib-ready"
+PATCHES = "/usr/local/share/x2-patches"
+ASIDE = "/usr/local/lib/x2-panel"
+POWER = "/sys/class/power_supply"
+BOOT = ("vmlinuz.kpart", "initramfs", "vmlinuz")
+IMAGE = "/boot/vmlinuz.kpart"
+MIN_BATTERY = 30                    # percent, without the charger
+MIN_FREE = {"/": 1 << 30, "/boot": 100 << 20}
+SETTLE = 5                          # seconds for services to come back after an update
+LOCK_WAIT = 120                     # seconds an installation waits for a check to end
+KERNEL = "linux-postmarketos"
+IMAGE_PACKAGE = "postmarketos-mkinitfs"
+RESTART = ("systemd", "dbus", "musl", "mesa")       # in use everywhere: new only after a restart
+APK = ("apk", "--cache-dir", CACHE, "--cache-max-age", "60")
+
+EMPTY = {"phase": "idle", "pid": 0, "step": "", "checked": "", "error": "", "changes": [], "plan": "",
+         "image": False, "kernel": False, "restart": False, "notes": [], "stale": [], "last": None,
+         "image_for": ""}           # the plan whose new packages were seen to rebuild the image
+
+Change = namedtuple("Change", "action name old new")
+
+
+class Problem(Exception):
+    """Its text is shown to the owner as it is."""
+
+
+def at(path):
+    return ROOT + path
+
+
+def run(*cmd, log=None):
+    """Exit code and output (errors included) of a command. With a log the output
+    goes there while it comes, so that it is not lost if the tablet goes down."""
+    options = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT, "env": dict(os.environ, LC_ALL="C")}
+    try:
+        if not log:
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, **options)
+            return p.returncode, p.stdout.decode(errors="replace")
+        with open(at(log), "ab") as f:
+            start = f.tell()
+            code = subprocess.run(cmd, stdout=f, **options).returncode
+        with open(at(log), "rb") as f:
+            f.seek(start)
+            return code, f.read().decode(errors="replace")
+    except OSError as err:
+        return 127, str(err)
+
+
+def read(path, default=""):
+    try:
+        with open(at(path), errors="replace") as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---- the state ------------------------------------------------------------
+
+def read_state():
+    try:
+        found = json.loads(read(STATE))
+    except ValueError:
+        found = {}
+    return {**EMPTY, **(found if isinstance(found, dict) else {})}
+
+
+def write_state(**changes):
+    state = {**read_state(), **changes}
+    os.makedirs(at(DATA), exist_ok=True)
+    with open(at(STATE) + ".new", "w") as f:
+        json.dump(state, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(at(STATE) + ".new", 0o644)
+    os.rename(at(STATE) + ".new", at(STATE))
+
+
+@contextlib.contextmanager
+def lock(wait=0):
+    """One at a time. The other one leaves the state as it is. The file is
+    root's alone: who can open it can hold it."""
+    f = os.open(at(LOCK), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    until = time.monotonic() + wait
+    try:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= until:
+                    sys.exit("x2-update: another update or check is running")
+                time.sleep(0.2)
+        yield
+    finally:
+        os.close(f)
+
+
+def unfinished(state):
+    """Whether a check or an installation died on the way."""
+    if state["phase"] == "idle":
+        return False
+    return "x2-update" not in read("/proc/%d/cmdline" % state["pid"])
+
+
+# ---- what an update would do ----------------------------------------------
+
+def parse_plan(text):
+    """The changes in the output of apk upgrade, simulated or not."""
+    changes = []
+    for line in text.splitlines():
+        m = re.match(r"\(\s*\d+/\d+\) (\w+) (\S+) \((.*)\)$", line)
+        if not m:
+            continue
+        action, name, versions = m.groups()
+        old, arrow, new = versions.partition(" -> ")
+        if not arrow:
+            old, new = (old, "") if action == "Purging" else ("", old)
+        changes.append(Change(action, name, old, new))
+    return changes
+
+
+def plan_id(changes):
+    lines = sorted(" ".join(c) for c in changes)
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
+
+
+def simulate(available=False):
+    os.makedirs(at(CACHE), exist_ok=True)
+    code, text = run(*APK, "--simulate", "upgrade", *(["--available"] if available else []))
+    if code != 0:
+        raise Problem("apk cannot work out an update: %s" % said_by_apk(text))
+    return parse_plan(text)
+
+
+def said_by_apk(text):
+    lines = text.strip().splitlines()
+    return " ".join([line for line in lines if line.startswith("ERROR")] or lines[-1:] or ["no reason given"])
+
+
+def refresh_lists():
+    """Fetch the package lists. apk goes on without a server that does not
+    answer, and then has nothing to upgrade: that is not "up to date"."""
+    os.makedirs(at(CACHE), exist_ok=True)
+    code, text = run(*APK[:3], "update")
+    if re.search(r"\b[1-9]\d* (unavailable|stale)\b|^WARNING", text, re.M):
+        raise Problem("The package servers could not be reached.")
+    if code != 0 or re.search(r"^ERROR", text, re.M):
+        raise Problem("The package lists could not be fetched: %s" % said_by_apk(text))
+
+
+def parts(path):
+    """A folder's path in parts; /usr/lib and /lib are one folder here."""
+    path = path.strip("/")
+    return re.sub(r"^usr/(?=(lib|bin|sbin)(/|$))", "", path).split("/")
+
+
+def triggers(folders, patterns):
+    """Whether files in one of these folders set off a trigger with these
+    patterns. As in apk, a pattern stands for one folder and "*" for one part of a
+    path; that files further down count too is folders_of's part."""
+    wanted = [parts(p) for p in patterns]
+    return any(len(have) == len(want) and all(fnmatch.fnmatchcase(h, w) for h, w in zip(have, want))
+               for have in map(parts, folders) for want in wanted)
+
+
+def image_patterns():
+    """The folders that make the start-up image be built anew."""
+    code, text = run("apk", "info", "--triggers", IMAGE_PACKAGE)
+    found = [line.strip() for line in text.splitlines() if line.startswith("/")]
+    if code != 0 or not found:
+        raise Problem("What rebuilds the start-up image could not be read.")
+    return found
+
+
+def folders_of(files):
+    """Every folder on the way to these files: a package brings its folders along,
+    and apk counts them as touched. (fuse3-udev has one file, in
+    /usr/lib/udev/rules.d, and set off the trigger on /usr/lib/udev.)"""
+    found = set()
+    for path in files:
+        steps = path.lstrip("/").split("/")[:-1]        # a folder ends in "/" and is one itself
+        found.update("/".join(steps[:n]) for n in range(1, len(steps) + 1))
+    return found
+
+
+def is_kernel(change):
+    return change.name.startswith(KERNEL)
+
+
+def image_forecast(changes):
+    """Whether the start-up image will be rebuilt, going by the files that these
+    packages have now. The installation looks at the new packages themselves."""
+    if not changes:
+        return False
+    # A package's own trigger runs whenever that package is installed anew.
+    if any(is_kernel(c) or c.name == IMAGE_PACKAGE for c in changes):
+        return True
+    _, text = run("apk", "info", "-L", *[c.name for c in changes])
+    files = [line for line in text.splitlines() if line and not line.endswith(" contains:")]
+    return triggers(folders_of(files), image_patterns())
+
+
+def patches():
+    """[(package, version, what is lost, how to test, file)]"""
+    lines = [line for line in read(PATCHES).splitlines() if line and not line.startswith("#")]
+    return [tuple(line.split("|")) for line in lines if line.count("|") == 4]
+
+
+def upstream(version):
+    """A package's version without Alpine's own revision."""
+    return re.sub(r"-r\d+$", "", version)
+
+
+def patch_notes(changes):
+    new = {c.name: upstream(c.new) for c in changes if c.old and c.new}
+    return ["%s %s, may be lost until our build is looked at again: %s. To test: %s."
+            % (name, new[name], lost, test)
+            for name, made_for, lost, test, _ in patches() if name in new and new[name] != made_for]
+
+
+def restart_recommended(changes):
+    return any(c.name.startswith(RESTART) for c in changes)
+
+
+def notes_on(changes, image):
+    notes = []
+    if any(is_kernel(c) for c in changes):
+        notes.append("A new kernel. The kernel partition is rewritten; restart soon afterwards.")
+    elif image:
+        notes.append("The start-up image is built anew and the kernel partition rewritten; restart afterwards.")
+    if restart_recommended(changes) and not image:
+        notes.append("Restart recommended: parts of the base system change.")
+    return notes + patch_notes(changes)
+
+
+def describe_plan(changes):
+    """The part of the state that says what an update would do."""
+    plan = plan_id(changes) if changes else ""
+    image = bool(plan) and (image_forecast(changes) or read_state()["image_for"] == plan)
+    return {"changes": [c._asdict() for c in changes], "plan": plan,
+            "image": image, "kernel": any(is_kernel(c) for c in changes),
+            "restart": restart_recommended(changes), "notes": notes_on(changes, image)}
+
+
+def look():
+    """Fetch the lists and work out an update: the new part of the state."""
+    refresh_lists()
+    changes = simulate()
+    names = {c.name for c in changes}
+    stale = [c._asdict() for c in simulate(available=True) if c.name not in names and c.old and c.new]
+    return {**describe_plan(changes), "stale": stale, "checked": now(), "error": ""}
+
+
+def settle(last, changes):
+    """An installation that broke off is over once nothing is left to install, the
+    start-up image is there if it had one to build, and a new one, foreseen or
+    not, is in the partition."""
+    if not last or last["finished"] or changes:
+        return last
+    try:
+        written = os.stat(at(IMAGE)).st_mtime
+    except OSError:
+        return last
+    began = datetime.datetime.fromisoformat(last["when"].replace("Z", "+00:00")).timestamp()
+    if written < began:
+        return last if last["image"] else {**last, "settled": True}
+    return {**last, "settled": True} if partition_holds_image() else last
+
+
+def check():
+    with lock():
+        write_state(phase="checking", pid=os.getpid(), step="fetching the package lists")
+        try:
+            found = look()
+            found["last"] = settle(read_state()["last"], found["changes"])
+        except Exception as why:            # whatever it is, the window has to be told
+            found = {"error": "Could not check: %s" % why}
+        write_state(phase="idle", pid=0, step="", **found)
+
+
+# ---- before an installation -----------------------------------------------
+
+def free(path):
+    s = os.statvfs(at(path))
+    return s.f_bavail * s.f_frsize
+
+
+def release():
+    return os.uname().release
+
+
+def obstacles():
+    """What speaks against installing now, in words."""
+    found = []
+    battery = read(POWER + "/sbs-12-000b/capacity").strip()
+    charger = any(read(p[len(ROOT):]).strip() == "1" for p in glob.glob(at(POWER) + "/CROS_USBPD_CHARGER*/online"))
+    if not charger and not (battery.isdigit() and int(battery) >= MIN_BATTERY):
+        found.append("Connect the charger: the battery is below %d%%." % MIN_BATTERY)
+    for path, least in MIN_FREE.items():
+        if free(path) < least:
+            found.append("Too little free space on %s: %d MB are needed." % (path, least >> 20))
+    return found
+
+
+def download(changes):
+    """Fetch exactly these packages into the cache, under the names that apk
+    looks for there; {package name: its files}."""
+    for old in glob.glob(at(CACHE) + "/*.apk"):
+        os.unlink(old)
+    run(*APK, "fetch", "--pkgname-spec", "${name}-${version}.${hash:8}.apk", "-o", CACHE,
+        *["%s=%s" % (c.name, c.new) for c in changes])
+    contents = {}
+    for c in changes:
+        found = glob.glob("%s/%s-%s.*.apk" % (at(CACHE), glob.escape(c.name), glob.escape(c.new)))
+        if len(found) != 1:
+            raise Problem("%s could not be downloaded. Nothing was installed." % c.name)
+        code, text = run("tar", "-tzf", found[0])
+        contents[c.name] = [line for line in text.splitlines() if line and not line.startswith("tar:")]
+        if code != 0 or not contents[c.name]:
+            raise Problem("The package %s could not be read. Nothing was installed." % c.name)
+    return contents
+
+
+def partition():
+    """The partition that this start's kernel came from. Only ever read here."""
+    m = re.search(r"\bkern_guid=([0-9a-fA-F-]+)", read("/proc/cmdline"))
+    return "/dev/disk/by-partuuid/" + m[1].lower() if m else ""
+
+
+def partition_holds_image():
+    try:
+        with open(at(IMAGE), "rb") as image, open(at(partition()), "rb") as disk:
+            while True:
+                piece = image.read(1 << 20)
+                if not piece:
+                    return True
+                if disk.read(len(piece)) != piece:
+                    return False
+    except OSError:
+        return False
+
+
+def copy(source, target):
+    shutil.copy2(source, target, follow_symlinks=False)
+
+
+def files_below(folder):
+    return sorted(os.path.relpath(os.path.join(where, name), folder)
+                  for where, _, names in os.walk(folder) for name in names)
+
+
+def same_file(one, other):
+    if os.path.islink(one) or os.path.islink(other):
+        return os.path.islink(one) and os.path.islink(other) and os.readlink(one) == os.readlink(other)
+    return filecmp.cmp(one, other, shallow=False)
+
+
+def started_from_image():
+    """Whether this session started from the image that is there now."""
+    code, _ = run(READY)
+    if code != 127:
+        return code == 0
+    began = re.search(r"^btime (\d+)", read("/proc/stat"), re.M)       # not installed: hibernation is not set up
+    return bool(began) and os.stat(at(IMAGE)).st_mtime <= int(began[1])
+
+
+def keep_before():
+    """Copy the start-up image and its modules, as long as they are the ones this
+    session started from; an image that has never started is no way back, and the
+    older copy stays."""
+    kept = at(BEFORE)
+    if not started_from_image():
+        if os.path.isdir(kept):
+            return
+        raise Problem("The start-up image was rewritten since this start, and there is no copy of an older one. "
+                      "Restart first.")
+    if not partition_holds_image():
+        raise Problem("The kernel partition does not hold %s. Nothing was installed." % IMAGE)
+    made_for = "%s\n%s" % (release(), read("/proc/version"))
+    if read(BEFORE + "/made-for") == made_for and filecmp.cmp(at(IMAGE), kept + "/" + BOOT[0], shallow=False):
+        return
+    pairs = [(at("/boot/" + name), name) for name in BOOT]
+    modules = "/lib/modules/" + release()
+    pairs += [(os.path.join(at(modules), f), "modules/%s/%s" % (release(), f)) for f in files_below(at(modules))]
+    new = kept + ".new"
+    shutil.rmtree(new, ignore_errors=True)
+    try:
+        for source, name in pairs:
+            os.makedirs(os.path.dirname(os.path.join(new, name)), exist_ok=True)
+            copy(source, os.path.join(new, name))
+        os.sync()
+        if not all(same_file(source, os.path.join(new, name)) for source, name in pairs):
+            raise OSError("it reads back differently")
+        with open(new + "/made-for", "w") as f:
+            f.write(made_for)
+    except OSError as err:
+        shutil.rmtree(new, ignore_errors=True)
+        raise Problem("The start-up image could not be copied (%s). Nothing was installed." % err)
+    shutil.rmtree(kept, ignore_errors=True)
+    os.rename(new, kept)
+    os.sync()
+
+
+# ---- after it -------------------------------------------------------------
+
+def first_words(*cmd):
+    return {line.split()[0] for line in run(*cmd)[1].splitlines() if line.split()}
+
+
+def snapshot():
+    """What is compared before and after."""
+    systemctl = ("systemctl", "--plain", "--no-legend")
+    running = first_words(*systemctl, "list-units", "--type=service", "--state=running")
+    try:
+        written = os.stat(at(IMAGE)).st_mtime_ns
+    except OSError:
+        written = 0
+    return {"running": running, "failed": first_words(*systemctl, "--failed"), "image": written,
+            "enabled": first_words(*systemctl, "list-unit-files", "--type=service", "--state=enabled"),
+            "config": {os.path.join(where, name)[len(ROOT):] for where, _, names in os.walk(at("/etc"))
+                       for name in names if name.endswith(".apk-new")}}
+
+
+def image_problems(before, after, log, image):
+    """What is wrong with the start-up image, the worst first: the window shows
+    the first one. image: it was to be rebuilt."""
+    if after["image"] == before["image"]:
+        if image:
+            yield "The start-up image was not rebuilt, although it should have been. Do not restart; see the log."
+        return
+    if not partition_holds_image():
+        yield "The kernel partition does not hold the new start-up image. Do not restart; see the log."
+    for part in ("hooks", "hooks-extra", "files", "files-extra", "modules", "modules-extra"):
+        for path in sorted(glob.glob(at("/etc/mkinitfs/%s/*" % part))):
+            if path[len(ROOT):] not in log:
+                yield "The new start-up image lacks our part %s." % path[len(ROOT):]
+    offset = re.search(r"\bresume_offset=\d+", read("/proc/cmdline"))
+    if offset and after["image"]:
+        with open(at(IMAGE), "rb") as f:
+            if offset[0].encode() not in f.read():
+                yield "Hibernation is not set up in the new start-up image (%s is missing)." % offset[0]
+
+
+def service_problems(before, after):
+    # Only services that start by themselves: others (fprintd) come and go.
+    for name in sorted((before["running"] & before["enabled"]) - after["running"]):
+        yield "The service %s ran before and does not run now." % name
+    for name in sorted(after["failed"] - before["failed"]):
+        yield "%s has failed." % name
+
+
+def size_of(path):
+    try:
+        return os.stat(at(path)).st_size
+    except OSError:
+        return 0
+
+
+def added_to(path, size):
+    """What a log has gained since it had that size (all of it, if begun anew)."""
+    try:
+        with open(at(path), "rb") as f:
+            f.seek(size if size_of(path) >= size else 0)
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def put_aside(changes):
+    """Our own programs that do not follow a new version, now installed: out of
+    the way, so that the packaged one is used."""
+    new = {c.name: upstream(c.new) for c in changes if c.old and c.new}
+    notes = []
+    for name, made_for, _, _, path in patches():
+        if path and name in new and new[name] != made_for and os.path.exists(at(path)):
+            os.makedirs(at(ASIDE), exist_ok=True)
+            os.replace(at(path), "%s/%s.aside" % (at(ASIDE), os.path.basename(path)))
+            notes.append("Our %s was made for %s and is put aside: the packaged one starts at the next login."
+                         % (os.path.basename(path), made_for))
+    return notes
+
+
+# ---- the installation -----------------------------------------------------
+
+def install(plan):
+    """Start carry_out in a unit of its own: the window that asked may close, and
+    the tablet does not sleep, not even with the lid closed, until it is through."""
+    if not re.fullmatch(r"[0-9a-f]{12}", plan):
+        sys.exit("x2-update: no such plan")
+    code, text = run("systemd-run", "--unit=" + UNIT, "--collect",
+                     "systemd-inhibit", "--what=sleep:handle-lid-switch:shutdown", "--mode=block",
+                     "--who=System update", "--why=Packages are being installed", SELF, "run", plan)
+    if code != 0:
+        s = read_state()
+        if s["phase"] == "idle" or unfinished(s):       # else one is running, and has the word
+            write_state(error="The installation could not be started: " + text.strip())
+        sys.exit("x2-update: " + text.strip())
+
+
+def prepare(plan):
+    """Everything that can still stop it. The changes, and whether the start-up
+    image will be rebuilt."""
+    against = obstacles()
+    if against:
+        raise Problem(" ".join(against))
+    write_state(step="fetching the package lists")
+    found = look()
+    write_state(**found)
+    changes = [Change(**c) for c in found["changes"]]
+    if found["plan"] != plan:
+        raise Problem("The list has changed since it was shown. Nothing was installed; look at the new list.")
+    leaving = [c.name for c in changes if not c.new]
+    if leaving:
+        raise Problem("This update would remove %s. That is not done from here; in a terminal: sudo apk upgrade"
+                      % ", ".join(leaving))
+    write_state(step="downloading %d packages" % len(changes))
+    files = [f for of_one in download(changes).values() for f in of_one]
+    if not found["image"] and triggers(folders_of(files), image_patterns()):
+        write_state(image=True, image_for=plan, notes=notes_on(changes, True))
+        raise Problem("This update also rebuilds the start-up image, which was not said before. "
+                      "Nothing was installed; press Install again if you want that.")
+    write_state(step="copying the start-up image")
+    try:
+        keep_before()
+    except Problem:
+        if found["image"]:
+            raise
+    if simulate() != changes:
+        raise Problem("The list has changed since it was shown. Nothing was installed; check again.")
+    return changes, found["image"]
+
+
+def carry_out(plan):
+    with lock(wait=LOCK_WAIT):
+        write_state(phase="installing", pid=os.getpid(), step="looking at power and space", error="")
+        try:
+            changes, image = prepare(plan)
+            notes = notes_on(changes, image)
+            last = {"when": now(), "count": len(changes), "image": image, "problems": [], "notes": notes,
+                    "finished": False}
+            before, apk_log = snapshot(), size_of(APK_LOG)
+            with open(at(LOG), "a") as f:
+                f.write("\n==== %s, %d packages, plan %s\n" % (last["when"], len(changes), plan))
+        except Problem as why:
+            return write_state(phase="idle", pid=0, step="", error=str(why))
+        except Exception as why:
+            return write_state(phase="idle", pid=0, step="",
+                               error="Something unexpected stopped the update (%s). Nothing was installed." % why)
+        write_state(step="installing %d packages" % len(changes), last=last)
+        code, log = run(*APK, "--cache-predownload", "upgrade", log=LOG)
+        # From here on packages have changed: whatever goes wrong, what was found
+        # so far reaches the window, the worst first.
+        left = {}
+        try:
+            write_state(step="checking the result")
+            time.sleep(SETTLE)
+            after = snapshot()
+            try:
+                to_do = simulate()
+                left = describe_plan(to_do)
+                done = [c for c in changes if c not in to_do]
+                touched = bool(done)
+            except Exception as why:
+                left = {"error": str(why)}
+                done, touched = (changes if code == 0 else []), True        # not known: warn rather
+            last["problems"].extend(image_problems(before, after, log + added_to(APK_LOG, apk_log),
+                                                   image and touched))
+            if code != 0:
+                last["problems"].append("apk reported an error: %s" % said_by_apk(log))
+            last["problems"].extend(service_problems(before, after))
+            notes += put_aside(done)
+            notes += ["New settings of a package, not taken over: %s" % f
+                      for f in sorted(after["config"] - before["config"])]
+            if code == 0:
+                for old in glob.glob(at(CACHE) + "/*.apk"):
+                    os.unlink(old)
+            last["finished"] = True
+        except Exception as why:
+            last["problems"].append("The checks after the installation broke off: %s" % why)
+        write_state(phase="idle", pid=0, step="", **left, last=last)
+
+
+def status():
+    s = read_state()
+    print("checked: %s" % (s["checked"] or "never"))
+    if s["phase"] != "idle":
+        print("now: %s, %s%s" % (s["phase"], s["step"], " (died on the way)" if unfinished(s) else ""))
+    if s["error"]:
+        print("problem: %s" % s["error"])
+    for title, key in (("would change", "changes"), ("in no repository any more, left as they are", "stale")):
+        print("%s: %d" % (title, len(s[key])))
+        for c in s[key]:
+            print("  %s %s %s -> %s" % (c["action"], c["name"], c["old"] or "-", c["new"] or "-"))
+    for note in s["notes"]:
+        print("note: %s" % note)
+    last = s["last"]
+    if last:
+        print("last update: %s, %d packages, %s" % (last["when"], last["count"],
+                                                    "finished" if last["finished"] else "did NOT finish"))
+        for kind in ("problems", "notes"):
+            for text in last[kind]:
+                print("  %s: %s" % (kind[:-1], text))
+
+
+def main():
+    words = sys.argv[1:]
+    if words == ["status"]:
+        return status()
+    if words != ["check"] and not (len(words) == 2 and words[0] in ("install", "run")):
+        sys.exit(__doc__.strip())
+    if os.geteuid() != 0:
+        sys.exit("x2-update: only root can do that")
+    if words[0] == "install":
+        return install(words[1])
+    if words[0] == "run":
+        return carry_out(words[1])
+    check()
+    error = read_state()["error"]
+    if error:
+        sys.exit("x2-update: " + error)
+
+
+if __name__ == "__main__":
+    main()

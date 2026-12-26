@@ -1677,9 +1677,19 @@ echo "== 8j. settings window: x2-settings (skip with X2_SETTINGS=0)"
 # so the panel shows its icon. Three of its switches need root: they go through /usr/local/sbin/x2-setting, which takes
 # fixed words only, and a sudoers file lets this user run that one program
 # without a password.
+# System updates (group "Updates", tab Help; since 26 Dec 2026) are installed by
+# settings/x2-update, which looks after what apk cannot know: the start-up image,
+# our own builds (settings/x2-patches), the cameras after a new kernel. A weekly
+# timer looks for updates and shows a notification if there are any. The software
+# manager no longer offers system updates (it named none of the packages); it is
+# there for finding and installing programs.
 # Off switch:  sudo rm /etc/sudoers.d/50-x2-setting /usr/local/sbin/x2-setting
 #              /usr/local/sbin/x2-sudoless /usr/share/polkit-1/actions/x2.sudoless.policy
 #              /usr/local/bin/x2-settings; rm ~/.local/share/applications/x2.settings.desktop
+#   of the updates only:  systemctl --user disable --now x2-updates.timer;
+#              sudo rm /usr/local/sbin/x2-update /usr/local/share/x2-patches
+#              /usr/share/polkit-1/actions/x2.update.policy; and the software
+#              manager as before: gsettings reset org.gnome.software allow-updates
 if [ "${X2_SETTINGS:-1}" != 0 ]; then
     sudo install -m755 "$here/settings/x2-setting" /usr/local/sbin/x2-setting
     sudo install -m755 "$here/settings/x2-settings" /usr/local/bin/x2-settings
@@ -1692,6 +1702,37 @@ if [ "${X2_SETTINGS:-1}" != 0 ]; then
     # a password, on only with it, through the desktop's dialog.
     sudo install -m755 "$here/settings/x2-sudoless" /usr/local/sbin/x2-sudoless
     sudo install -m644 "$here/settings/x2.sudoless.policy" /usr/share/polkit-1/actions/x2.sudoless.policy
+    # System updates: looked for without a password, installed only with it.
+    sudo install -m755 "$here/settings/x2-update" /usr/local/sbin/x2-update
+    sudo install -D -m644 "$here/settings/x2-patches" /usr/local/share/x2-patches
+    sudo install -m644 "$here/settings/x2.update.policy" /usr/share/polkit-1/actions/x2.update.policy
+    gsettings set org.gnome.software allow-updates false || true
+    mkdir -p "$HOME/.config/systemd/user"
+    cat > "$HOME/.config/systemd/user/x2-updates.service" <<'EOF'
+[Unit]
+Description=Look for system updates and say so if there are any (x2-settings remind)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/x2-settings remind
+# No network, or a server that does not answer: again in an hour.
+Restart=on-failure
+RestartSec=1h
+EOF
+    cat > "$HOME/.config/systemd/user/x2-updates.timer" <<'EOF'
+[Unit]
+Description=Look for system updates once a week
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
+EOF
+    { systemctl --user daemon-reload && systemctl --user enable --now x2-updates.timer; } ||
+        echo "   could not start x2-updates.timer now; run: systemctl --user enable --now x2-updates.timer" >&2
     echo "$(id -un) ALL=(root) NOPASSWD: /usr/local/sbin/x2-setting" > /tmp/50-x2-setting
     if sudo visudo -cf /tmp/50-x2-setting >/dev/null; then
         sudo install -m440 -o root -g root /tmp/50-x2-setting /etc/sudoers.d/50-x2-setting

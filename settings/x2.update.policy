@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Installed as /usr/share/polkit-1/actions/x2.update.policy by setup-lxqt.sh.
+     Installing system updates (pkexec x2-update install, from the settings window)
+     asks for the password every time, and only at the tablet's own screen: not over
+     SSH, not from a session that is not in front. Looking for updates needs none
+     (x2-setting updates-check). -->
+<policyconfig>
+  <action id="x2.update">
+    <description>System updates</description>
+    <message>Your password is needed to install system updates</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/x2-update</annotate>
+  </action>
+</policyconfig>

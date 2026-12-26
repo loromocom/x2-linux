@@ -302,6 +302,9 @@ fi
 # straight back to sleep if not. A wake before the set time is somebody's, and
 # nothing is done. The hours count from the first sleep and go on through
 # wakes of under two minutes (alarm checks, wakes that nobody followed up).
+# No alarm while a hibernation would be refused (x2-hib-ready: an update has
+# rewritten the start-up image): the tablet sleeps on, and is not woken every
+# ten minutes on a low battery for a refusal.
 AH=/etc/x2-auto-hibernate
 RTC=/sys/class/rtc/rtc0/wakealarm
 if [ "$2" = suspend ] && [ -r $AH ] && [ -w $RTC ]; then
@@ -316,7 +319,7 @@ if [ "$2" = suspend ] && [ -r $AH ] && [ -w $RTC ]; then
         fi
         rm -f /run/x2-ah-alarm
         echo 0 > $RTC 2>/dev/null
-        if [ "$st" = Discharging ]; then
+        if [ "$st" = Discharging ] && { [ ! -x /usr/local/sbin/x2-hib-ready ] || /usr/local/sbin/x2-hib-ready 2>/dev/null; }; then
             at=$(( $(cat /run/x2-ah-since) + hours * 3600 ))
             left=$(( $(cat $B/charge_now 2>/dev/null || echo 0) - $(cat $B/charge_full 2>/dev/null || echo 0) / 100 * percent ))
             secs=600
@@ -2419,7 +2422,7 @@ if [ "${X2_HIBERNATE:-1}" = 0 ]; then
         sudo mkinitfs
     fi
     sudo rm -f /etc/systemd/system/hibernate.target /etc/systemd/system/systemd-hibernate.service
-    sudo rm -f /usr/local/sbin/x2-hib-quiesce /usr/lib/systemd/system-shutdown/x2-cold-restart /etc/modprobe.d/x2-no-coresight.conf /etc/modprobe.d/x2-no-venus.conf
+    sudo rm -f /usr/local/sbin/x2-hib-quiesce /usr/local/sbin/x2-hib-ready /usr/lib/systemd/system-shutdown/x2-cold-restart /etc/modprobe.d/x2-no-coresight.conf /etc/modprobe.d/x2-no-venus.conf
     sudo systemctl daemon-reload
     if [ -e $SWAP ]; then
         sudo swapoff $SWAP 2>/dev/null || true
@@ -2460,6 +2463,8 @@ After=sleep.target
 
 [Service]
 Type=oneshot
+# Refuse while a rewritten start-up image waits for its restart (see there).
+ExecStartPre=/usr/local/sbin/x2-hib-ready
 # Detach the drivers the start-up kernel does not have (see x2-hib-quiesce).
 # Here, so that every way of asking for a hibernation passes through it (the
 # settings window, LXQt's leave menu, systemctl), and before systemd-sleep
@@ -2475,6 +2480,7 @@ EOF
     [ -e /etc/x2-auto-hibernate ] || [ -e /etc/x2-auto-hibernate.off ] || printf '%s\n' '# Hibernate by itself, on battery: after this many hours asleep, or at this' '# battery percentage. Read by the sleep hook (setup-hardware.sh, step 3).' '# Remove this file to switch it off.' 'hours=24' 'percent=15' | sudo tee /etc/x2-auto-hibernate >/dev/null
     x2_here="$(cd "$(dirname "$0")" && pwd)"
     sudo install -m 755 "$x2_here/hibernate/x2-hib-quiesce" /usr/local/sbin/x2-hib-quiesce
+    sudo install -m 755 "$x2_here/hibernate/x2-hib-ready" /usr/local/sbin/x2-hib-ready
     # A restart done as a power-off and a power-on (see the file).
     sudo mkdir -p /usr/lib/systemd/system-shutdown
     sudo install -m 755 "$x2_here/hibernate/x2-cold-restart" /usr/lib/systemd/system-shutdown/x2-cold-restart
@@ -2747,6 +2753,11 @@ echo "== 20. cameras (skip with X2_CAMERA=0)"
 if [ "${X2_CAMERA:-1}" != 0 ]; then
     here=$(cd "$(dirname "$0")" && pwd)
     if [ -e "$here/camera/build-x2-camera.sh" ]; then
+        # A copy on the tablet, for "Rebuild" in Tablet settings after a new kernel.
+        sudo rm -rf /usr/local/share/x2-camera
+        sudo mkdir -p /usr/local/share/x2-camera
+        sudo cp -R "$here/camera/." /usr/local/share/x2-camera/
+        sudo chmod -R u=rwX,go=rX /usr/local/share/x2-camera
         if /usr/local/sbin/x2-camera status 2>/dev/null | grep -q 'built for this kernel'; then
             echo "   built for this kernel already"
         else

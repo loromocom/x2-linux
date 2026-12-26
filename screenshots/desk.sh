@@ -73,7 +73,7 @@ EOF
         timeout 170 dbus-run-session -- labwc -C "$H/.config/labwc" -s "sh $B/desk.sh" >"$B/labwc.log" 2>&1
     n=$(ls "$B/shots/"*-"$look.png" 2>/dev/null | wc -l)
     echo "$look: $n pictures"
-    [ "$n" -eq 13 ]
+    [ "$n" -eq 14 ]
     exit
 fi
 
@@ -109,6 +109,19 @@ kill $pop; sleep 0.5
 # Tablet settings, at its first tab.
 X2_SETTINGS_TAB=screen x2-settings &
 shot settings 6
+wlrctl toplevel close app_id:x2.settings; sleep 1
+
+# The same at its last tab, with updates that are made up.
+cat > "$B/updates.json" <<EOF2
+{"phase": "idle", "checked": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "error": "", "plan": "0123456789ab",
+ "image": false, "kernel": false, "restart": false, "notes": [], "stale": [],
+ "changes": [{"action": "Upgrading", "name": "busybox", "old": "1.38.0-r13", "new": "1.38.0-r14"},
+             {"action": "Upgrading", "name": "mpv", "old": "0.41.0-r0", "new": "0.41.0-r1"},
+             {"action": "Upgrading", "name": "nano", "old": "9.0-r0", "new": "9.1-r0"}],
+ "last": {"when": "2026-12-20T12:00:00Z", "count": 14, "image": false, "problems": [], "notes": [], "finished": true}}
+EOF2
+X2_SETTINGS_TEST=updates X2_UPDATE_STATE="$B/updates.json" X2_SETTINGS_TAB=help x2-settings &
+shot updates 6
 wlrctl toplevel close app_id:x2.settings; sleep 1
 
 # The software manager, at its first page, with nothing clicked and no updates

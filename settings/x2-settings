@@ -10,12 +10,15 @@ already installed); nothing runs once it is closed.
   x2-settings           open the window (a second call brings it to the front)
   x2-settings show      print every row with its state
   x2-settings do ID     flip the switch ID, or press the button ID; print it
+  x2-settings remind    look for system updates; a notification if there are any
+                        (weekly, x2-updates.timer)
 
 Switches that need root go through /usr/local/sbin/x2-setting (see there).
 Switching passwordless sudo on is the one thing that asks for the password.
 Installed as /usr/local/bin/x2-settings by setup-lxqt.sh.
 """
 import datetime
+import json
 import os
 import re
 import subprocess
@@ -45,6 +48,15 @@ VNC_FULL = os.path.join(CONFIG, "x2-vnc", "full")    # there: full resolution ch
 VNC_NETWORKS = "/etc/x2-vnc-networks"       # those screen sharing is open on, by UUID; see x2-vnc-networks
 CAPOFF = "/run/x2-charge-cap.off"
 CAPSTATE = "/run/x2-charge-cap.state"       # who holds the limit: ec, watcher, failed; see x2-charge-cap
+UPDATE_STATE = "/var/lib/x2-update/state.json"      # what x2-update found out and did
+if os.environ.get("X2_SETTINGS_TEST") == "updates":  # another one, to see the rows with it
+    UPDATE_STATE = os.environ.get("X2_UPDATE_STATE", UPDATE_STATE)
+UPDATE = "/usr/local/sbin/x2-update"
+UPDATE_LOG = "/var/log/x2-update.log"
+HIB_READY = "/usr/local/sbin/x2-hib-ready"
+CAMERA = "/usr/local/sbin/x2-camera"
+CAMERA_ON = "/etc/systemd/system/multi-user.target.wants/x2-camera.service"
+CAMERA_BUILD = "/usr/local/share/x2-camera/build-x2-camera.sh"
 DEVNULL = subprocess.DEVNULL
 ASK = {}                    # dialogs of the open window, by row ID
 
@@ -71,15 +83,27 @@ def out(*cmd):
         return ""
 
 
-def call(*cmd):
+def exists(path):
+    return os.path.exists(path)
+
+
+def call(*cmd, timeout=20):
     try:
-        return subprocess.run(cmd, stdout=DEVNULL, stderr=DEVNULL, timeout=20).returncode == 0
+        return subprocess.run(cmd, stdout=DEVNULL, stderr=DEVNULL, timeout=timeout).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
 def root(*words):
     return call("sudo", "-n", "/usr/local/sbin/x2-setting", *words)
+
+
+def notify(title, words):
+    """True once the desktop has taken it. Waited for: what a systemd service has
+    started ends with it."""
+    return call("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+                "Tablet settings", "0", "preferences-system", title, words, "0", "0", "10000")
 
 
 def hibernate():
@@ -89,9 +113,7 @@ def hibernate():
     if p.returncode != 0:
         why = (p.stderr or "").strip() or "Hibernation was refused."
         print(why, file=sys.stderr)
-        spawn("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-              "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
-              "Tablet settings", "0", "preferences-system", "Hibernate", why, "0", "0", "10000")
+        notify("Hibernate", why)
 
 
 def mic_sources():
@@ -498,6 +520,149 @@ def system_text():
                                             up // 3600, up % 3600 // 60)
 
 
+# ---- system updates -------------------------------------------------------
+# x2-update (root) looks for them, installs them and writes down what it found;
+# these functions put that into words. "Up to date" is said only of a list that
+# was fetched and is empty.
+
+def updates():
+    try:
+        found = json.loads(read(UPDATE_STATE))
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def update_alive(s):
+    """Whether the x2-update that wrote this is still running."""
+    return "x2-update" in read("/proc/%d/cmdline" % s.get("pid", 0))
+
+
+def update_running(s):
+    return s.get("phase", "idle") != "idle" and update_alive(s)
+
+
+def restart_waits():
+    """Whether the start-up image was rewritten since this start."""
+    return exists(HIB_READY) and not call(HIB_READY)
+
+
+def cameras_stale():
+    """Whether the cameras are set up, but built for another kernel."""
+    built = "/lib/modules/%s/updates/x2-camera/built-for" % os.uname().release
+    return exists(CAMERA) and exists(CAMERA_ON) and read(built) != read("/proc/version")
+
+
+def count(number, thing):
+    return "%d %s%s" % (number, thing, "" if number == 1 else "s")
+
+
+def checked_when(when, now):
+    days = (datetime.datetime.fromtimestamp(now).date() - stamp(when).date()).days
+    return "Checked " + ("today" if days <= 0 else "yesterday" if days == 1 else "%d days ago" % days)
+
+
+def restarted_since(when):
+    began = re.search(r"^btime (\d+)", read("/proc/stat"), re.M)
+    return bool(began) and int(began[1]) > stamp(when).timestamp()
+
+
+def update_trouble(s):
+    """What is wrong since the last update; "" if nothing is. Problems it found
+    leave the first row at the next restart; one that broke off stays there
+    until a check finds it settled."""
+    last = s.get("last") or {}
+    broke_off = not (last.get("finished", True) or last.get("settled"))
+    if last.get("problems") and (broke_off or not restarted_since(last["when"])):
+        return last["problems"][0]
+    return "The last update did not finish. See the log" if broke_off or s.get("phase") == "installing" else ""
+
+
+def updates_note(s, now):
+    if update_running(s):
+        return "Installing: " + s["step"] if s["phase"] == "installing" else "Looking for updates"
+    first = update_trouble(s) or ("Restart to finish" if restart_waits() else "")
+    if first or s.get("error"):
+        return "\n".join(part for part in (s.get("error"), first) if part)
+    if not s.get("checked"):
+        return "Not checked yet"
+    if not s["changes"]:
+        return "Up to date. " + checked_when(s["checked"], now)
+    after = ("with a new kernel: restart afterwards" if s["kernel"] else
+             "restart afterwards" if s["image"] else
+             "restart recommended" if s.get("restart") else "no restart needed")
+    return "%d available, %s. %s" % (len(s["changes"]), after, checked_when(s["checked"], now))
+
+
+def updates_question(s):
+    """Heading and text of the question before an installation."""
+    words, notes = ["The tablet stays awake until it is done. Your password is asked for next."], s["notes"]
+    if s["image"]:
+        words.insert(0, "This rewrites the kernel partition, which the tablet starts from. The present start-up "
+                        "image is copied first. Restart afterwards.")
+        notes = [n for n in notes if "kernel partition" not in n]
+    return "Install %s?" % count(len(s["changes"]), "update"), "\n\n".join(words + notes)
+
+
+def last_update_note(s):
+    last = s.get("last")
+    if not last:
+        return "None from here yet"
+    head = "%s, %s" % (stamp(last["when"]).strftime("%-d %b"), count(last["count"], "package"))
+    if last.get("settled"):
+        return head + ". It was interrupted, but nothing is left to install"
+    if not last["finished"]:
+        return ", ".join((head, "under way")) if update_running(s) else ". ".join(
+            [head, "It did not finish"] + last["problems"][:1])
+    return "%s. %s" % (head, last["problems"][0]) if last["problems"] else head + ", all checks passed"
+
+
+def update_rows():
+    """[(name, what happens to it)], after the notes, which have a name only."""
+    s = updates()
+    rows = [(note, "") for note in s.get("notes", [])]
+    for c in s.get("changes", []):
+        rows.append((c["name"], "%s → %s" % (c["old"], c["new"]) if c["old"] and c["new"] else
+                     "new, %s" % c["new"] if c["new"] else "%s, would be removed" % c["old"]))
+    return rows + [(c["name"], "%s, in no repository any more: left as it is" % c["old"]) for c in s.get("stale", [])]
+
+
+def update_left():
+    """What the last update left to look at."""
+    last = updates().get("last") or {}
+    return [(words, "") for words in last.get("problems", []) + last.get("notes", [])]
+
+
+def install_question():
+    """The plan is the one on show now; if the list has changed by the time the
+    question is answered, x2-update refuses it."""
+    s = updates()
+    return (*updates_question(s), lambda: spawn("pkexec", UPDATE, "install", s["plan"]))
+
+
+def look_for_updates():
+    return call("sudo", "-n", "/usr/local/sbin/x2-setting", "updates-check", timeout=600)
+
+
+def remind():
+    """Look, and say so if there is something. False: one of the two failed."""
+    if not look_for_updates():
+        return False
+    found = len(updates().get("changes", []))
+    return not found or notify("System updates",
+                               "%s available. See Tablet settings, Help." % count(found, "update"))
+
+
+# Rows that show only while there is something to do, by ID.
+WHEN = {
+    "updates-list": lambda: bool(updates().get("changes") or updates().get("stale")),
+    "updates-install": lambda: bool(updates().get("changes")) and not update_running(updates()),
+    "updates-restart": lambda: restart_waits() and not update_running(updates()) and not update_trouble(updates()),
+    "updates-cameras": lambda: cameras_stale(),
+    "updates-after": lambda: bool(update_left()),
+}
+
+
 # ---- night light ------------------------------------------------------------
 # The display's colour matrix, through labwc built with labwc/wlroots-ctm.patch
 # and the helper x2-nightlight, which watches the settings file written here.
@@ -567,6 +732,9 @@ def night_note():
 #   ("info",   id, title, text function)
 #   ("sleeps", id, title, note)               the list of sleeps, folded away
 #   ("wifi", id, title, note)                 the Wi-Fi networks in range, folded away
+#   ("changes", id, title, note, rows)        a folded list; rows() gives [(title, text)]
+#   ("confirm", id, title, note, label, question)   a button that asks first;
+#        question() gives the heading, the text and what to do on a yes
 #   ("password", id, title, note, heading, body, check, save)
 #        a button that asks for a new password, twice. check(first, second)
 #        and save(password) give "" or what is wrong
@@ -574,6 +742,7 @@ def night_note():
 #        the rows after it stand under it. A tab's first rows need none (the
 #        tab's name is their heading). What belongs to one thing is in one
 #        place: sleep under Power, screen sharing under its own heading.
+# A row whose ID is in WHEN (above) shows only while that is true.
 
 def rows():
     lower, upper = cap_range()
@@ -667,6 +836,21 @@ def rows():
         ]),
         ("Help", [
             ("info", "system", "System", system_text),
+            ("group", "", "Updates"),
+            ("button", "updates", "System updates", lambda: updates_note(updates(), time.time()), "Check",
+             lambda: spawn("sudo", "-n", "/usr/local/sbin/x2-setting", "updates-check")),
+            ("changes", "updates-list", "What would change",
+             lambda: count(len(updates().get("changes", [])), "package"), update_rows),
+            ("confirm", "updates-install", "Install updates", "Asks for your password", "Install", install_question),
+            ("confirm", "updates-restart", "Restart", "The tablet still runs from the start-up image before the update",
+             "Restart", lambda: ("Restart now?", "Save open work first. The disk passphrase is asked for at the start.",
+                                 lambda: spawn("systemctl", "reboot"))),
+            ("button", "updates-cameras", "Cameras", "Built for another kernel, and off until they are built again",
+             "Rebuild", lambda: terminal("sh %s; echo; echo 'Close this window, then restart.'; read x" % CAMERA_BUILD)),
+            ("button", "updates-log", "Last update", lambda: last_update_note(updates()), "Log",
+             lambda: terminal("if [ -s %s ]; then less +G %s; else echo 'No update has been installed from here yet.'; "
+                              "read x; fi" % (UPDATE_LOG, UPDATE_LOG))),
+            ("changes", "updates-after", "To look at after the last update", "", update_left),
             ("group", "", "Restart"),
             ("button", "gestures", "Touch gestures", "If title bars or swipes stop answering to touch", "Restart",
              lambda: root("restart", "gestures")),
@@ -719,8 +903,10 @@ def describe(row):
         return "%s: %s" % (title, text(row[3]))
     if kind == "info":
         return "%s: %s" % (title, row[3]())
-    if kind == "button":
+    if kind in ("button", "confirm"):
         return "%s [%s]" % (title, row[4])
+    if kind == "changes":
+        return "%s: %d" % (title, len(row[4]()))
     if kind == "wifi":
         return "%s: %s" % (title, wifi_summary())
     if kind == "password":
@@ -791,6 +977,7 @@ def window():
         updaters.append(lambda: sw.set_active(bool(get())))
         note_updater(row, note)
         group.add(row)
+        return row
 
     def add_slider(group, title, note, get, put, top):
         row = Adw.ActionRow(title=esc(title))
@@ -817,6 +1004,7 @@ def window():
         note_updater(row, note)
         quick.extend(updaters[first:])
         group.add(row)
+        return row
 
     def add_button(group, title, note, label, action):
         row = Adw.ActionRow(title=esc(title))
@@ -826,6 +1014,20 @@ def window():
         row.set_activatable_widget(button)
         note_updater(row, note)
         group.add(row)
+        return row
+
+    def add_confirm(group, title, note, label, question):
+        def ask():
+            heading, body, action = question()
+            box = Adw.AlertDialog(heading=heading, body=body)
+            box.add_response("cancel", "Cancel")
+            box.add_response("go", label)
+            box.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+            box.set_default_response("cancel")
+            box.set_close_response("cancel")
+            box.connect("response", lambda _box, answer: answer == "go" and (action(), soon()))
+            box.present(group.get_root())
+        return add_button(group, title, note, label, ask)
 
     def add_password(group, name, title, note, heading, body, check, save):
         def ask(then=None):
@@ -865,31 +1067,44 @@ def window():
             box.present(group.get_root())
             first.grab_focus()
         ASK[name] = ask
-        add_button(group, title, note, "Change", ask)
+        return add_button(group, title, note, "Change", ask)
 
     def add_info(group, title, value):
         row = Adw.ActionRow(title=esc(title))
         updaters.append(lambda: row.set_subtitle(esc(value())))
         group.add(row)
+        return row
 
-    def add_sleeps(group, title, note):
-        fold = Adw.ExpanderRow(title=esc(title), subtitle=esc(note))
+    def add_list(group, title, note, rows_now):
+        """A folded list of (title, text, text on the right), built anew only
+        when it has changed."""
+        fold = Adw.ExpanderRow(title=esc(title))
+        note_updater(fold, note)
         shown = {"rows": [], "data": None}
 
         def update():
-            data = sleep_rows()
+            data = rows_now()
             if data == shown["data"]:
                 return
             for r in shown["rows"]:
                 fold.remove(r)
             shown["rows"], shown["data"] = [], data
-            for when, what, draw in data or [("No sleep of 10 minutes or more on battery yet", "", "")]:
-                r = Adw.ActionRow(title=esc(when), subtitle=esc(what))
-                r.add_suffix(Gtk.Label(label=draw))
+            for name, what, right in data:
+                r = Adw.ActionRow(title=esc(name), subtitle=esc(what))
+                if right:
+                    r.add_suffix(Gtk.Label(label=right))
                 fold.add_row(r)
                 shown["rows"].append(r)
         updaters.append(update)
         group.add(fold)
+        return fold
+
+    def add_sleeps(group, title, note):
+        return add_list(group, title, note,
+                        lambda: sleep_rows() or [("No sleep of 10 minutes or more on battery yet", "", "")])
+
+    def add_changes(group, title, note, rows_now):
+        return add_list(group, title, note, lambda: [(name, what, "") for name, what in rows_now()])
 
     def add_wifi(group, title, note):
         # The networks in range, in a list that is built anew only when it has
@@ -1154,8 +1369,11 @@ def window():
                 if kind == "password":
                     add_password(group, row[1], *args)
                     continue
-                {"switch": add_switch, "slider": add_slider, "button": add_button,
-                 "info": add_info, "sleeps": add_sleeps, "wifi": add_wifi}[kind](group, *args)
+                made = {"switch": add_switch, "slider": add_slider, "button": add_button, "info": add_info,
+                        "sleeps": add_sleeps, "wifi": add_wifi, "changes": add_changes,
+                        "confirm": add_confirm}[kind](group, *args)
+                if row[1] in WHEN:
+                    updaters.append(lambda made=made, when=WHEN[row[1]]: made.set_visible(when()))
             stack.add_titled_with_icon(page, name.lower(), name, TABS.get(name, "preferences-system-symbolic"))
         wanted = os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else "")
         if wanted and stack.get_child_by_name(wanted):
@@ -1191,7 +1409,11 @@ def main():
                 if row[0] == "group":
                     print("  [%s]" % row[2])
                     continue
-                print("  %-12s %s" % (row[1], describe(row)))
+                if row[1] not in WHEN or WHEN[row[1]]():
+                    print("  %-12s %s" % (row[1], describe(row)))
+    elif args == ["remind"]:
+        if not remind():
+            sys.exit("x2-settings: could not look for updates")
     elif args[0] == "do" and len(args) == 2:
         for row in (r for _, items in table for r in items if r[0] != "group"):
             if row[1] != args[1]:

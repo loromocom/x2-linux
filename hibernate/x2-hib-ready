@@ -1,0 +1,19 @@
+#!/bin/sh
+# x2-hib-ready: may this session be hibernated? Exit 0, or 1 and the reason.
+# After an update has rewritten the start-up image, the next start runs another
+# kernel (or the same one with other parts) than the session that would be saved,
+# and the kernel refuses the image of another one: the open session would be lost.
+# So there is no hibernation between a rewritten image and the restart, however the
+# image was rewritten (Tablet settings, apk in a terminal, mkinitfs).
+# Asked by systemd-hibernate.service, x2-setting, the sleep hook, x2-update and the
+# settings window. Installed as /usr/local/sbin/x2-hib-ready by setup-hardware.sh
+# (step 17). Tests: hibernate/test_x2_hib_ready.py
+IMAGE=/boot/vmlinuz.kpart
+[ -e "$IMAGE" ] || exit 0
+started=$(sed -n 's/^btime //p' /proc/stat)
+written=$(date -r "$IMAGE" +%s)
+if [ "${written:-0}" -gt "${started:-0}" ]; then
+    echo "Hibernation: the start-up image was rewritten since this start, and a hibernated session could be lost. Restart first." >&2
+    exit 1
+fi
+exit 0
