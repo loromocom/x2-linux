@@ -19,11 +19,15 @@ if [ -z "$X2_INSIDE" ]; then
         .config/pcmanfm-qt/lxqt/settings.conf .local/share/themes .local/share/fonts .local/share/lxqt/themes \
         .local/share/squeekboard .local/share/applications/x2.settings.desktop .local/share/applications/x2-vnc.desktop \
         | tar xf - -C "$H" || { echo "could not copy the desktop configuration (sudo for agent on?)" >&2; exit 1; }
-    # The test screen's name, this home, and a clock that stands still.
+    # The test screen's name, this home, a clock that stands still, and the panel
+    # without auto-hide, as panel/x2-shelf.py sets it, whatever is chosen on the tablet.
     P=$H/.config/lxqt/panel.conf
-    sed -i -e "s|/home/user/|$H/|" -e 's|^screen-name=.*|screen-name=HEADLESS-1|' \
+    sed -i -e "s|/home/user/|$H/|" -e 's|^screen-name=.*|screen-name=HEADLESS-1|' -e 's|^hidable=.*|hidable=false|' \
         -e '/^\[worldclock\]/a formatType=custom\ncustomFormat="'"'10:24'"'"' "$P"
-    sed -i 's/^ShowHidden=.*/ShowHidden=false/' "$H/.config/pcmanfm-qt/lxqt/settings.conf"
+    # No hidden files, and no question for the passphrase of a card in the slot.
+    sed -i -e 's/^ShowHidden=.*/ShowHidden=false/' -e 's/^MountOnStartup=.*/MountOnStartup=false/' \
+        -e 's/^MountRemovable=.*/MountRemovable=false/' -e 's/^AutoRun=.*/AutoRun=false/' \
+        "$H/.config/pcmanfm-qt/lxqt/settings.conf"
     sed -i '/^\[Settings\]/a gtk-cursor-blink=0' "$H/.config/gtk-3.0/settings.ini"
     # A screen without a size in mm gets the keyboard files without "_wide".
     for f in $(find "$H/.local/share/squeekboard" -name '*_wide.yaml'); do cp -L "$f" "${f%_wide.yaml}.yaml"; done

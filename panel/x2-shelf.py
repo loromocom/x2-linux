@@ -10,7 +10,7 @@ with the panel stopped, because the panel rewrites panel.conf itself.
   Colours with transparency must be written rgba(r, g, b, a): Qt style
   sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
 - panel.conf [taskbar]: icons only, 44 wide, grouped by program.
-- panel.conf [panel1]: hidable=true (auto-hide).
+- panel.conf [panel1]: hidable=false (no auto-hide).
 - lxqt.conf: theme=x2-dark.
 """
 import os, shutil
@@ -141,9 +141,10 @@ for path in (p, home + "/.config/lxqt/lxqt.conf"):
 for k, v in (("buttonStyle", "Icon"), ("buttonWidth", "44"), ("groupingEnabled", "true"),
              ("iconByClass", "true"), ("showGroupOnHover", "false")):
     setkey(p, "taskbar", k, v)
-# Auto-hide: the panel leaves a thin line at the bottom and windows get its
-# height. It comes back when the pointer touches the bottom edge or, by
-# finger, on a swipe up from that edge (x2-gestures and our panel build).
-setkey(p, "panel1", "hidable", "true")
+# Auto-hide is off (owner, 25 Dec 2026; it was on here since 16 Dec). To switch
+# it on: "Configure Panel". The panel then leaves a thin line at the bottom and
+# windows get its height. It comes back when the pointer touches the bottom edge
+# or, by finger, on a swipe up from that edge (x2-gestures and our panel build).
+setkey(p, "panel1", "hidable", "false")
 setkey(home + "/.config/lxqt/lxqt.conf", "General", "theme", "x2-dark")
 print("ok")

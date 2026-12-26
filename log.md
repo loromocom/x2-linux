@@ -2991,3 +2991,23 @@ Owner's test of the rotation: passed.
 - `finish`: kernel image 31,662,080 bytes, the size of the internal one, reads back equal, the card's IDs and no `resume=` in its command line. `close`: unmounted and locked.
 - Older snapshots deleted (owner: keep only the newest): 16 Dec (two), 17 Dec, 20 Dec, 25 Dec 09:26Z.
 - Open: boot test of the card.
+
+### Panel: auto-hide off in the repository too (25 Dec, 23:04Z)
+
+- The snapshot of 25 Dec has `hidable=false` in `panel.conf` (switched off in LXQt's panel settings), while `panel/x2-shelf.py` set `true`: a replay of `setup-lxqt.sh` would have switched it on again.
+- Owner: off. `x2-shelf.py` now sets `hidable=false`. Tested in a container of the tablet's system on configurations with it on, off and not set: one line, in `[panel1]`, off each time. Nothing to install on the tablet.
+- The parts for a hidden panel (`x2-gestures`, the panel build) stay; they do nothing while it is off.
+- Open: `screenshots/take.sh check` says out of date since this change; the pictures are taken anew when the tablet is next on (owner: later).
+
+### The desktop in a container: considered, abandoned (25 Dec, 22:28Z to 23:10Z)
+
+- Tried: the tablet's desktop in a Docker container on the Mac, without a screen, shared over VNC, with the look taken from the snapshot, to try changes to the look without the tablet. It worked: a change to the look files showed in 1.4 s.
+- Owner: abandoned, the images take up too much space for their use. Its files were never committed; they and the images `x2-tablet` and `x2-desktop` are removed. `snapshot-image.sh` stays and makes `x2-tablet` again when it is needed.
+- Worth keeping: macOS's own VNC viewer answers with protocol version 3.3, and `wayvnc` 0.10.2 closes the connection, with `relax_encryption` too; TigerVNC works.
+
+### Pictures taken anew (26 Dec, 01:52Z to 02:00Z)
+
+- On the tablet `panel.conf` has `hidable=true` (file written 25 Dec, 16:05Z, after the snapshot). Left as it is; the repository's setting stays off.
+- `screenshots/desk.sh` copies the tablet's panel settings, so it now sets `hidable=false` in the test desktop's copy: the pictures show what the repository installs.
+- First run not used: with the encrypted rescue card in the slot, the file manager of the test desktop asked for its passphrase, and the window stood in most pictures. `desk.sh` now switches mounting at start, mounting of removable media and autorun off in the test desktop's copy of `pcmanfm-qt`'s settings. Nothing was entered; no partition of the card was mounted (`lsblk`).
+- Second run: 26 pictures, 14 changed: Camera and Darktable in the launcher, Camera among the start menu's favourites, the software manager's program of the day, the free disk space. `take.sh check`: up to date.
