@@ -3056,3 +3056,11 @@ Installed on the tablet (backup of the four replaced files: `/home/agent/x2-setu
 - Software gives no Open button for a program whose launcher entry is for another desktop (`kinfocenter`: `OnlyShowIn=KDE`). Its catalogue does not carry that line, so it cannot hide such programs by it. Its setting `compatible-projects` without `KDE` would hide by project instead: 166 programs, Krita and Kdenlive among them. Left as it is. `kinfocenter` removed again with the 77 packages it had brought; start-up image unchanged.
 - Open: the owner's other tests (plan, task 7). Not tried: a real installation, the lid closed during one, a hibernation refused by `systemd-hibernate.service`, the weekly notification, the way back from `/var/lib/x2-update/before`.
 - Left as they are: no message when an installation has waited two minutes for a check and gives up; "not rebuilt" leaves the first row at a restart; a stray file in the `/etc/mkinitfs` folders counts as a missing part of ours.
+
+### Battery figures, second look (26 Dec, 22:52Z)
+
+Read only, from `/var/log/x2-sleep.log`.
+
+- Asleep, the 7 sleeps of 3 h or more since 23 Dec: 7x 56.9h 690mAh 12.1mA on average, 95 to 101 mW, 8.6% of the battery a day. The longest yet in one piece: 26 Dec, 02:05Z to 20:52Z, 18.8 h, 230 mAh, 12.2 mA, 79% to 72%. Unchanged since the cover is unpowered in sleep (12.0 to 12.9 mA from 19 to 21 Dec); before that 16 to 17 mA.
+- Awake on battery since 23 Dec: 7x 1.7h 404mAh 242.7mA, periods between about 200 and 300 mA; a small sample. 20 to 22 Dec: 302 mA over 6.5 h.
+- Battery: 3382 mAh of 4180 by design (80.9%) at 170 cycles; 3368 mAh at 167 cycles on 16 Dec. No loss to be seen.
