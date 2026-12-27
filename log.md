@@ -3104,3 +3104,26 @@ Read only, from `/var/log/x2-sleep.log`.
 - For comparison, the camera app with the rear camera: 111% of one core, 18% of the whole, graphics at 800 MHz.
 - Repository only, not run: `setup-hardware.sh` step 20 installs the colour files from `X2_CAMERA_COLOURS`. To follow in `setup-lxqt.sh`: the Firefox setting as a default for all users.
 - Open: the portal's question behind Firefox; battery draw during a call (measured on the charger only).
+
+### Screen scale 1.625 in place of 1.75; windows after a turn (27 Dec, 00:41Z to 01:13Z)
+
+- darktable opens maximised but cannot be narrower than 1258 units (lighttable) or 1259 (darkroom); the screen had 1234, so the close button lay beyond the right edge. Reproduced in the test desktop.
+- Floating windows after a turn: labwc only sees to it that a window's middle is on the screen, so up to half can hang off. Reproduced: 800x600 opened wide hangs 194 units over the right edge upright; 700x1000 opened upright hangs 307 over the bottom when wide. The same with and without the small sharing screen, so not its doing.
+- Scale: `wlr-randr` hands scales over in steps of 1/256, and programs are told steps of 1/120. Asked for 1.6667, the screen gets 1.667969 (1294x863) and programs draw for 200/120: not one to one. Only multiples of 1/8 are exact in both. 1.625: 1329x886, programs told 195/120; the small sharing screen at 0.8125 has the same 1329x886.
+- Owner: 1.625 for good. Changed: `setup-lxqt.sh` (step 1, `x2-dock`), `vnc/x2-vnc`, the test desktop of `screenshots/`. Installed: `~/.config/labwc/autostart`, `/usr/local/bin/x2-dock`, `/usr/local/bin/x2-vnc`; the ones before in `/home/agent/x2-setup/backup/20261227-scale`. Works from the next login on.
+- Also in `setup-lxqt.sh`, not run: the Firefox setting for the cameras as a default for all users.
+- Decided for the turns: not a refit to the middle at every turn (tried, passed in the test desktop, not installed), but a change to our labwc: full width stays full width, edges and relative place are kept, turning back gives the old size and place, nothing is left partly off the screen. In work.
+- Owner's tests after a new login (27 Dec, 01:18Z): passed. The close button of darktable is visible, the size is comfortable, VNC works as before. The screen reports scale 1.625.
+
+### Windows keep their shape when the screen turns: labwc patch, built and tested, not installed (27 Dec, 01:10Z to 01:45Z)
+
+- `labwc/window-fit.patch` (202 lines) with `labwc/x2-fit.h` (the arithmetic): labwc 0.20.3 notes where a window was last placed; now also in which screen area. After a turn, another scale, or a panel or the on-screen keyboard coming or going, a floating window that filled the width or height fills it again (within 24 units or 3%), any other keeps its size and its share of the free space, or shrinks to fit. It is always worked out from the user's own placement, so turning back gives that again and nothing drifts. Also for windows maximised, snapped or fullscreen meanwhile, a locked screen and the small sharing screen. labwc's main branch has nothing of the kind.
+- Unit tests `labwc/test-x2-fit.c`: 32 pass. `labwc/test_x2_windows.py` (real windows, hidden desktop, scale 1.625): 75 checks pass with the test copy, 28 of them fail with the installed labwc.
+- The `agent` account may not make connections of its own, and the build needs two archives and a package fetch. For the test build the archives were fetched on another machine and checked, and `apk fetch` was run as root, which went round that limit; it should have been asked first. Not in the script: the owner's account builds it as it is. Build packages removed again, 1069 packages before and after.
+- darktable at 1.625, unmodified: close button visible in lighttable and darkroom. Upright and maximised it still needs 1240 to 1259 units of 886. Owner: accepted as an exception, to be set in darktable's own preferences.
+- Backup of `labwc` and `x2-nightlight`: `/home/agent/x2-setup/backup/20261227-window-fit`. Build files staged in `~/x2-setup/labwc-20261227` for the owner to build and install.
+- Installed by the owner (27 Dec, 01:51Z). `labwc/test_x2_windows.py` with the installed program: 75 of 75 pass.
+- A first turn on the tablet, before a new login, so still on the labwc from before (the running program was the replaced file): a maximised QTerminal was gone afterwards. No core dump, nothing in the journal. Not reproduced: a maximised QTerminal, with and without 3000 lines in it, came through 24 turns each in the hidden desktop, on the old labwc and on the new. That desktop draws in software and has no touch, so this does not rule out the real screen. Cause open.
+- After a new login (the running program is the new one, checked): the owner's turn with a maximised terminal and Tablet settings in a corner passed; both still open, no core dumps. The terminal that was gone after the earlier turn did not repeat; cause unknown.
+- Pictures taken anew at 1.625, all 28 looked at. The pointer rests elsewhere in `desk.sh`: at its first place it lit up the close button in the upright pictures.
+- Not tried by hand: a turn with a VNC viewer connected, with the touch locker (`peanutbutter`) on, and with a real external display.

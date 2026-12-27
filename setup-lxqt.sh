@@ -12,7 +12,12 @@
 # starts labwc with lxqt-session inside it, and keeps the X11 one as a fallback.
 set -eu
 
-SCALE="${SCALE:-1.75}"
+# 1.625 since 27 Dec 2026 (1329x886 units; 1.75 before, 1234x822): darktable needs
+# 1259 across. labwc takes scales in steps of 1/256 and programs draw in steps of
+# 1/120, so only multiples of 1/8 are exact in both; others are drawn a little
+# off size (1.667 becomes 1.664 or 1.668). x2-vnc's small screen follows it: its
+# scale is half of this one.
+SCALE="${SCALE:-1.625}"
 OUTPUT="${OUTPUT:-eDP-1}"
 MODE="${MODE:-2160x1440@39.992001Hz}"
 
@@ -21,6 +26,12 @@ sudo apk add postmarketos-ui-lxqt labwc swaylock wlr-randr swayidle wlopm
 # Browser: Firefox with the packaged uBlock Origin extension (installed for all
 # users; Firefox asks once to enable it on first start).
 sudo apk add firefox ublock-origin
+# Cameras in Firefox: they are offered by PipeWire only (libcamera), which
+# Firefox has to be told to ask; by itself it reported "no camera found". A
+# default for all users, which about:config can still change. The first use asks
+# in a window of the system's own, which can open behind Firefox.
+echo 'pref("media.webrtc.camera.allow-pipewire", true);' |
+    sudo tee /usr/lib/firefox/browser/defaults/preferences/x2-camera.js >/dev/null
 # Video player (18 Dec). It decodes in software, its default: that plays
 # 1080p60 smoothly here, and the hardware decoder's driver is not loaded
 # (setup-hardware.sh, step 17; with it, --hwdec=v4l2m2m-copy stuttered).
@@ -397,7 +408,7 @@ sudo tee /usr/local/bin/x2-dock >/dev/null <<'EOF'
 # switches the cover's keys and trackpad off while it is closed).
 OUTPUT="${X2_OUTPUT:-eDP-1}"
 MODE="${X2_MODE:-2160x1440@39.992001Hz}"
-SCALE="${X2_SCALE:-1.75}"
+SCALE="${X2_SCALE:-1.625}"
 DIR=/run/x2-switchd
 STATE=$DIR/state
 SAVED="${XDG_RUNTIME_DIR:-/tmp}/x2-dock.layout"
@@ -1650,7 +1661,9 @@ echo "== 8i. labwc's own build: touch fixes, night light (skip with X2_LABWC_FIX
 # light (the display's colour matrix stands in for the missing gamma table)
 # and builds /usr/local/bin/x2-nightlight, which Tablet settings drives; see
 # the script's own comments. Since 23 Dec 2026 also with
-# labwc/virtual-pointer.patch: a VNC viewer's pointer turns with the screen.
+# labwc/virtual-pointer.patch: a VNC viewer's pointer turns with the screen, and
+# since 27 Dec 2026 with labwc/window-fit.patch: windows that are not maximised
+# stay on the screen, and keep its full width, when it is turned.
 # Built once (about 640 MB of temporary packages, a minute or two);
 # X2_LABWC_FIX_REBUILD=1 builds it again. Takes effect at the next login.
 # Back to the packaged labwc: sudo rm /usr/local/bin/labwc

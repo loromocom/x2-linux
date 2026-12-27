@@ -132,7 +132,7 @@ turn_off() {
 }
 
 # The panel has no smaller mode. So labwc makes a virtual screen of 1080x720 over
-# the same part of the desktop (scale 0.875, where the panel has 1.75), and
+# the same part of the desktop (scale 0.8125, where the panel has 1.625), and
 # wayvnc sends that one; the panel stays as it is. labwc adds and removes it only
 # by an action, bound to two keys no keyboard here has (rc.xml, setup-lxqt.sh).
 # Never switch the panel off while this screen is there: windows move to it, where
@@ -173,7 +173,7 @@ add_small() {
     # Once more if the panel was turned meanwhile.
     for n in 1 2 3; do
         size=$(small_size)
-        wlr-randr --output x2-vnc --custom-mode "$size" --scale 0.875 --pos 0,0 || return 1
+        wlr-randr --output x2-vnc --custom-mode "$size" --scale 0.8125 --pos 0,0 || return 1
         wlr-randr --output "$panel" --pos 0,0 || return 1
         sleep 1
         if [ "$(small_size)" = "$size" ]; then return 0; fi

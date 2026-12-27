@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds labwc 0.20.3 with four changes (the first: labwc/touch-cancel.patch,
+# Builds labwc 0.20.3 with five changes (the first: labwc/touch-cancel.patch,
 # a cancelled touch is taken off labwc's list of fingers, like a lifted one)
 # and installs the one program file as /usr/local/bin/labwc. The packaged /usr/bin/labwc
 # stays untouched. The session launcher (/usr/local/bin/startlxqt-labwc,
@@ -24,8 +24,9 @@
 # gives gamma requests on that screen to the matrix; the system's wlroots
 # package is not touched. Also built: /usr/local/bin/x2-nightlight
 # (nightlight/x2-nightlight.c), the client that Tablet settings drives. The
-# unit tests (labwc/test-x2-ctm.c, nightlight/test-x2-nightlight.c) run before
-# anything is built; the build stops if one fails. Design:
+# unit tests (labwc/test-x2-ctm.c, nightlight/test-x2-nightlight.c, and
+# labwc/test-x2-fit.c for the fifth change) run before anything is built; the
+# build stops if one fails. Design:
 # docs/superpowers/specs/2026-12-19-night-light-design.md. X2_NO_CTM=1 in
 # labwc's environment switches the matrix off without a rebuild.
 #
@@ -34,6 +35,14 @@
 # ties all pointers to their screens again at every change of the screens, by a
 # name that such a pointer did not have; on a turned screen it then moved in the
 # directions of the unturned one.
+#
+# Fifth change (labwc/window-fit.patch with labwc/x2-fit.h, 27 Dec 2026): windows
+# that are not maximised stay on the screen when it is turned or gets another
+# scale. labwc only saw to it that a window's middle was still on it. Now a window
+# as wide (or high) as the screen is so again, any other keeps its size and its
+# place in the free space, or shrinks if it does not fit, and turning back gives
+# the size and place it had. Unit tests: labwc/test-x2-fit.c; with real windows, in
+# a hidden desktop: labwc/test_x2_windows.py.
 #
 # Back to the packaged labwc:  sudo rm /usr/local/bin/labwc  (then log out
 # and in). After a labwc upgrade the launcher ignores this copy by itself;
@@ -87,6 +96,8 @@ cd "$WORK"
 # The unit tests first: nothing is built if one fails.
 cc -std=c11 -Wall -Wextra -Werror -o test-x2-ctm "$HERE/test-x2-ctm.c" -lm
 ./test-x2-ctm
+cc -std=c11 -Wall -Wextra -Werror -o test-x2-fit "$HERE/test-x2-fit.c"
+./test-x2-fit
 cc -std=c11 -Wall -Wextra -Werror -I"$HERE" -o test-x2-nightlight "$NL/test-x2-nightlight.c" -lm
 ./test-x2-nightlight
 
@@ -107,6 +118,8 @@ tar xzf "labwc-$VER.tar.gz"
 patch -d "labwc-$VER" -p1 < "$HERE/touch-cancel.patch"
 patch -d "labwc-$VER" -p1 < "$HERE/touch-move.patch"
 patch -d "labwc-$VER" -p1 < "$HERE/virtual-pointer.patch"
+cp "$HERE/x2-fit.h" "labwc-$VER/include/x2-fit.h"
+patch -d "labwc-$VER" -p1 < "$HERE/window-fit.patch"
 # wlroots with the colour matrix patch, as labwc's subproject.
 WLR="labwc-$VER/subprojects/wlroots"
 tar xzf "wlroots-$WLR_VER.tar.gz" -C "labwc-$VER/subprojects"

@@ -50,7 +50,7 @@ EOF
 <windowRule identifier="pcmanfm-qt"><action name="ResizeTo" width="640" height="390"/><action name="MoveTo" x="36" y="56"/></windowRule>
 <windowRule identifier="*qterminal*"><action name="ResizeTo" width="540" height="220"/><action name="MoveTo" x="116" y="500"/></windowRule>
 <windowRule identifier="*mousepad*"><action name="ResizeTo" width="500" height="420"/><action name="MoveTo" x="700" y="130"/></windowRule>
-<windowRule identifier="org.gnome.Software"><action name="ResizeTo" width="980" height="625"/><action name="MoveTo" x="127" y="75"/></windowRule>
+<windowRule identifier="org.gnome.Software"><action name="ResizeTo" width="980" height="625"/><action name="MoveTo" x="174" y="75"/></windowRule>
 </windowRules>'
     R=$H/.config/labwc/rc.xml
     awk -v r="$rules" '/<\/labwc_config>|<\/openbox_config>/ { print r } { print }' "$R" > "$R.new" && mv "$R.new" "$R"
@@ -84,7 +84,7 @@ osk() { busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b 
 layout() { gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$1')]"; }
 editor() { mousepad --disable-server "$HOME/Notes.txt" & ed=$!; sleep 2; }
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-wlr-randr --output HEADLESS-1 --custom-mode 2160x1440 --scale 1.75
+wlr-randr --output HEADLESS-1 --custom-mode 2160x1440 --scale 1.625
 x2-appearance "$look"
 x2-gtk-font &
 gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
@@ -97,7 +97,7 @@ lxqt-panel &
 shot desktop 6
 
 # The start menu, by its button in the corner.
-python3 -B "$B/ptr.py" click 22 802
+python3 -B "$B/ptr.py" click 22 865
 shot start-menu 2
 python3 -B "$B/ptr.py" click 1000 200; sleep 0.5      # beside it: closes the menu
 
@@ -131,7 +131,7 @@ gsettings set org.gnome.software first-run false
 gsettings set org.gnome.software download-updates false
 gnome-software & soft=$!
 sleep 24
-python3 -B "$B/ptr.py" top 617 330     # it scrolls down to its first row by itself
+python3 -B "$B/ptr.py" top 664 500     # it scrolls down to its first row by itself
 shot software 4
 kill $soft; sleep 1
 

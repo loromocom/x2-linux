@@ -3,7 +3,7 @@ bare Wayland protocol, as panel/menu-crash-driver.py). Coordinates are logical.
 usage: ptr.py click X Y
        ptr.py top X Y      turn the wheel up there, to the top of a page"""
 import os, socket, struct, sys, time
-W, H = 1234, 823
+W, H = 1329, 886
 
 class Pointer:
     def __init__(self):
