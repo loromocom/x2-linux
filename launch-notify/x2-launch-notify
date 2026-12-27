@@ -27,7 +27,7 @@ WAIT=${X2_LAUNCH_WAIT:-10}        # seconds before the notice goes by itself
 QUIET=${X2_LAUNCH_QUIET:-15}      # seconds of silence after the session starts
 # Programs with a menu entry that are not started by hand or show no window.
 # lxqt-leave: its menu is not an ordinary window, so the notice would stay.
-SKIP="lxqt-panel Xwayland squeekboard nm-applet openbox xscreensaver gcr-prompter lxqt-leave"
+SKIP="lxqt-panel Xwayland squeekboard nm-applet openbox xscreensaver gcr-prompter lxqt-leave busybox"
 
 RUN="${XDG_RUNTIME_DIR:-/tmp}/x2-launch-notify"
 TABLE="$RUN/table"
@@ -49,6 +49,11 @@ build_table() {
                 # Several entries can start one program ("QTerminal" and
                 # "QTerminal Drop-down"): one without options ranks first.
                 args = (exec ~ /[ \t]-/) ? 1 : 0
+                # "env NAME=value program": the program is what counts, not env
+                if (exec ~ /^([^ \t]*\/)?env[ \t]/) {
+                    sub(/^[^ \t]+[ \t]+/, "", exec)
+                    while (exec ~ /^(-[^ \t]*|[A-Za-z_][A-Za-z0-9_]*=[^ \t]*)[ \t]/) sub(/^[^ \t]+[ \t]+/, "", exec)
+                }
                 if (substr(exec, 1, 1) == "\"") { sub(/^"/, "", exec); sub(/".*/, "", exec) }
                 else sub(/[ \t].*/, "", exec)
                 gsub(/\t/, " ", name)

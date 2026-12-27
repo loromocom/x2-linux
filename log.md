@@ -3139,3 +3139,10 @@ Read only, from `/var/log/x2-sleep.log`.
 - Unpacked in 13.5 min (3.9 GB); the checksum of what the tablet received is the archive's. Page cache dropped, every file compared with the archive: no differences (5 min).
 - Kernel image with the card's IDs written to its first partition, 31,662,080 bytes, reads back equal. Hibernation off on the card. On it: the new `labwc`, scale 1.625, the camera colour files. Unmounted and locked.
 - Owner's boot test (27 Dec): passed. The card starts, both cameras work, colours in order. Looked at over SSH while it ran from the card: `/` and `/boot` are the card's, no internal partition mounted, the new `labwc` runs, Wi-Fi is up, no failed units.
+
+### "Opening Audacity…" again and again: `x2-launch-notify` watched busybox (27 Dec, 03:17Z to 03:21Z)
+
+- Audacity's menu entry is `Exec=env GDK_BACKEND=x11 UBUNTU_MENUPROXY=0 audacity %F`. The notifier took the first word, `env`, which here is a link to `/usr/bin/busybox`: every shell command counted as a start of Audacity. While a notice is up it runs such commands itself, so it kept itself going: `busybox` was opened 543 times in 20 s with nothing done on the tablet.
+- Fix in `launch-notify/x2-launch-notify`: `env`, its options and `NAME=value` are skipped, the program after them counts; `busybox` is on the list of programs never announced. The table before and after differs in that one line of 37.
+- Installed, unit restarted; the one before in `/home/agent/x2-setup/backup/20261227-launch-notify`. After it: 4 openings in 20 s, no notice in 15 s of looking.
+- The rescue card still has the old one, until its next refresh. Owner's test: Audacity opens as it should.
