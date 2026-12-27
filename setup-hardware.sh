@@ -2766,6 +2766,16 @@ if [ "${X2_CAMERA:-1}" != 0 ]; then
     else
         echo "note: the folder camera/ is not beside this script; no cameras"
     fi
+    # Colours: ov5675.yaml and ov8856.yaml, made by camera/x2-camera-colours.
+    # Not in the repository (Google's and Qualcomm's numbers), so only if they
+    # are named: X2_CAMERA_COLOURS=<folder>. Without them: dull, brownish colours.
+    # Back: delete the two files.
+    if [ -n "${X2_CAMERA_COLOURS:-}" ]; then
+        sudo install -o root -g root -m 644 "$X2_CAMERA_COLOURS/ov5675.yaml" \
+            "$X2_CAMERA_COLOURS/ov8856.yaml" /usr/share/libcamera/ipa/softisp/
+    elif [ ! -e /usr/share/libcamera/ipa/softisp/ov5675.yaml ]; then
+        echo "note: no colour files for the cameras (X2_CAMERA_COLOURS, camera/README.md)"
+    fi
 fi
 
 echo

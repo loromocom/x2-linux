@@ -10,6 +10,11 @@ nor this chip's camera receiver, and the device tree leaves them out.
 | `patches/` | Changes to the kernel's own drivers, by George Chan and Jesse Osiecki (GPL-2.0), from `patches/kernel` of github.com/jesse-osiecki/trogdor-bootstrap, where they serve the Lenovo Duet 3. 0008 to 0012: the receiver on this chip. 0014 to 0017: the OV8856. 0018 and 0019, written here: both sensors go off in system sleep. |
 | `x2-camera`, `x2-camera.service`, `x2-camera.conf` | Load the modules at start, one after the other; the last keeps udev from loading the sensors' drivers by itself. |
 
+Colours: `x2-camera-colours` makes a colour file for each camera from the maker's
+calibration in a ChromeOS image for this model (recovery drive, partition
+`ROOT-A`, `/usr/lib64/camera/com.qti.tuned.*.bin`). Neither the calibration nor
+the files made from it are in the repository: they are Google's and Qualcomm's.
+
 `x2-camera status` says what is loaded. Off: `sudo systemctl disable x2-camera`
 and a restart.
 

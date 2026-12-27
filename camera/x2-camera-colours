@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""x2-camera-colours: colour files for libcamera from ChromeOS's camera calibration.
+
+    x2-camera-colours CALIBRATION-FOLDER OUTPUT-FOLDER [--front kc|tc|tx]
+
+CALIBRATION-FOLDER holds the com.qti.tuned.*.bin files of a ChromeOS image for
+this model (board strongbad, /usr/lib64/camera of the partition ROOT-A). They
+belong to Google and Qualcomm, and so do the numbers in the files made here:
+neither goes into the repository.
+
+Writes ov5675.yaml (front) and ov8856.yaml (rear) with what the packaged
+libcamera 0.8 reads: black level and colour matrices. The front camera comes
+from three makers with a table each; kc is what ChromeOS takes when it does not
+know the maker. The rear ones have the same tables (kc, sunny, tx).
+
+How the calibration file is laid out was learned from duet5-camera-tuning in
+github.com/Pathansan/duet5-linux; the code here is our own.
+"""
+import argparse
+import os
+import re
+import struct
+import sys
+
+RECORD = 72                 # 18 floats: from K, -, to K, -, matrix, padding
+FRONT = {"kc": "kc_ov5675", "tc": "tc_ov5675_C3D0", "tx": "tx_ov5675"}
+REAR = "kc_ov8856"
+BLACK = 4096                # 64 of 1024, in 16 bits; both sensors
+
+
+def tables(data):
+    """The colour tables of a calibration file: lists of (from K, to K, matrix)."""
+    if not data.startswith(b"QTI Chromatix"):
+        raise ValueError("not a calibration file")
+    base = struct.unpack_from("<I", data, 0xC0)[0]
+    out = []
+    for m in re.finditer(rb"mod_cc13_cct_data\0", data[:base]):
+        mark, z0, start, z1, size, z2 = struct.unpack_from("<6I", data, m.start() + 0x28)
+        if mark != 0xFFFFFFFF or z0 or z1 or z2 or size % RECORD or base + start + size > len(data):
+            raise ValueError("unknown layout")
+        rows = [struct.unpack_from("<18f", data, base + start + i) for i in range(0, size, RECORD)]
+        out.append([(r[0], r[2], r[4:13]) for r in rows])
+    return out
+
+
+def pick(found):
+    """The table for ordinary light: the second of the real ones (the first is
+    for bright light; a single line that changes nothing is a placeholder)."""
+    real = [t for t in found if len(t) > 1]
+    if len(real) < 2:
+        raise ValueError("no colour tables")
+    return real[1]
+
+
+def points(table):
+    """(K, matrix) in rising order. A matrix holds over its whole range, so it
+    is listed at both ends; the open ends (1 K, 10000 K) are left out."""
+    out = []
+    for low, high, m in table:
+        rows = [m[0:3], m[3:6], m[6:9]]
+        # A row that does not add up to 1 would tint white and grey.
+        if not all(0.85 < sum(r) < 1.15 for r in rows) or not all(1 < m[i] < 5 for i in (0, 4, 8)):
+            raise ValueError("implausible matrix")
+        m = [v / sum(r) for r in rows for v in r]
+        out += [(round(k), m) for k in (low, high) if 1000 < k < 10000]
+    if not out or [k for k, _ in out] != sorted({k for k, _ in out}):
+        raise ValueError("implausible colour temperatures")
+    return out
+
+
+def render(source, pts):
+    lines = ["# Made by x2-camera-colours from ChromeOS's calibration " + source + ".",
+             "# Not for publication: the numbers are Google's and Qualcomm's.",
+             "%YAML 1.1", "---", "version: 1", "algorithms:",
+             "  - BlackLevel:", "      blackLevel: %d" % BLACK,
+             "  - Awb:", "  - Ccm:", "      ccms:"]
+    for k, m in pts:
+        rows = [", ".join("%.5f" % v for v in m[i:i + 3]) for i in (0, 3, 6)]
+        lines += ["        - ct: %d" % k,
+                  "          ccm: [ " + rows[0] + ",",
+                  "                 " + rows[1] + ",",
+                  "                 " + rows[2] + " ]"]
+    return "\n".join(lines + ["  - Adjust:", "  - Agc:", "...", ""])
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("calibration")
+    p.add_argument("output")
+    p.add_argument("--front", choices=sorted(FRONT), default="kc")
+    a = p.parse_args(argv)
+    done = {}
+    for sensor, name in (("ov5675", FRONT[a.front]), ("ov8856", REAR)):
+        with open(os.path.join(a.calibration, "com.qti.tuned." + name + ".bin"), "rb") as f:
+            done[sensor] = render(name, points(pick(tables(f.read()))))
+    os.makedirs(a.output, exist_ok=True)
+    for sensor, text in done.items():
+        with open(os.path.join(a.output, sensor + ".yaml"), "w") as f:
+            f.write(text)
+        print(os.path.join(a.output, sensor + ".yaml"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

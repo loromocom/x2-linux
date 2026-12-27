@@ -3064,3 +3064,43 @@ Read only, from `/var/log/x2-sleep.log`.
 - Asleep, the 7 sleeps of 3 h or more since 23 Dec: 7x 56.9h 690mAh 12.1mA on average, 95 to 101 mW, 8.6% of the battery a day. The longest yet in one piece: 26 Dec, 02:05Z to 20:52Z, 18.8 h, 230 mAh, 12.2 mA, 79% to 72%. Unchanged since the cover is unpowered in sleep (12.0 to 12.9 mA from 19 to 21 Dec); before that 16 to 17 mA.
 - Awake on battery since 23 Dec: 7x 1.7h 404mAh 242.7mA, periods between about 200 and 300 mA; a small sample. 20 to 22 Dec: 302 mA over 6.5 h.
 - Battery: 3382 mAh of 4180 by design (80.9%) at 170 cycles; 3368 mAh at 167 cycles on 16 Dec. No loss to be seen.
+
+### Snapshot, the rescue card left as it is (26 Dec, 23:19Z to 23:23Z)
+
+- `./snapshot-tablet.sh`: `snapshots/x2-11-20261226-….tar.gz` (taken 23:19Z), 1.8 GB, 84,778 entries, SHA-256 `5d6681adab4fcb38443dfbbd647e7320e50aae579a932465bc9ecbf279673228`, matches what the tablet sent; `gzip -t` fine; 270 s. It has the updates section of Tablet settings in it.
+- Owner: not unpacked onto the SD card, which may be used for something else. The card was not touched and holds the state of 25 Dec, 15:25Z.
+- The snapshot of 25 Dec, 15:25Z is kept for now, beside the new one.
+- Owner: the card's refresh from this snapshot and its boot test come later, not with every snapshot.
+
+### Cameras: colours and focus, what the Duet 5 project offers (27 Dec, 00:10Z, read only, nothing changed on the tablet)
+
+- `Pathansan/duet5-linux` (GPL-3.0; its libcamera patch LGPL-2.1 or later) is for the Lenovo Chromebook Duet 5 (homestar): same chip, same two sensors at the same addresses, same receiver patches as ours. Not to be confused with `YavuzSB/lenovo-duet5-linux-camera`: an Intel tablet with an infrared-sensitive front sensor, whose colour numbers do not fit ours.
+- Here libcamera 0.8.0 (package `99990.8.0-r1`) has no file for either sensor in `/usr/share/libcamera/ipa/softisp`, so `uncalibrated.yaml` is used: automatic white balance, no colour matrix. The likely cause of the brownish picture, not shown yet.
+- Its `duet5-camera-tuning` makes the colour files from the maker's calibration in ChromeOS (`/usr/lib64/camera/com.qti.tuned.*.bin`), from the internal disk or a recovery image, by reading only. ChromeOS is gone from this tablet; the recovery drive for this model should have the files (not looked at yet). They are not ours to publish: only a script goes into the repository.
+- Black level and colour matrices are read by the packaged libcamera. White balance limits, lens shading, noise reduction and focus need its patch (about 2000 lines, for 0.7.1), so an own libcamera build ported to 0.8.
+- Focus: its rear motor is a Giantec GT9769 at 0x0c on the rear sensor's bus. A lead for ours, not checked. Its front camera is fixed focus, as `x2-camera-dt.dts` says of ours, so focus does nothing for video calls.
+
+### Cameras: colour files made, not installed yet (27 Dec, 00:21Z to 00:31Z, nothing changed on the tablet)
+
+- Source: the ChromeOS recovery drive (R158-16868.39.0, board strongbad), `ROOT-A` copied by reading only, 31 calibration files taken from `/usr/lib64/camera`, the copy deleted. They and the two colour files are kept outside the repository.
+- New `camera/x2-camera-colours` with 8 tests, all pass. It writes black level and colour matrices for `ov5675` (front) and `ov8856` (rear), in the layout of the files the package brings for other sensors. Both parse as YAML; libcamera has not read them yet.
+- Rear: the colour tables of the KC, Sunny and TX modules are the same, so the maker does not matter. Front: KC, TC and TX differ. KC taken, ChromeOS's own default for an unknown module; which one is in the tablet stands in the module's EEPROM, not read. By calculation TC and TX differ from KC by up to 6 steps of 255 on skin tones and up to 17 on strong reds and blues.
+- By calculation, what the missing matrix does: with the white balance right, grey stays grey, but blue (60, 90, 160) comes out as (83, 99, 137) and red (175, 54, 60) as (134, 78, 68). Dull colours, which fits the brownish picture.
+- Rear focus motor: every OV8856 module in the image except the one for another model (quackingstick, DW9714) has a GT9769, as on the Duet 5. Its address on this tablet is not checked.
+- Open: install into `/usr/share/libcamera/ipa/softisp`, compare picture and processor load before and after, then a step in `setup-hardware.sh`.
+
+### Cameras: colour files installed (27 Dec, 00:40Z)
+
+- Owner: yes. `ov5675.yaml` and `ov8856.yaml` put into `/usr/share/libcamera/ipa/softisp` (root, 644), where neither was before; checksums equal to the copies here. Staged in `/home/agent/x2-setup/camera-colours`. Way back: delete the two files.
+- Open: the owner's comparison with the picture from before, the processor load during a call, then the step in `setup-hardware.sh`.
+- Owner's test with the front camera, before and after: passed, the colours look right.
+
+### Cameras: a video call in Firefox, and its load (27 Dec, 00:45Z to 00:58Z)
+
+- Firefox 161 reported no camera, while PipeWire listed both and the portal said `IsCameraPresent` true; there was no camera request to the portal. With `media.webrtc.camera.allow-pipewire` set to true and a restart of Firefox it asks the portal.
+- The portal's question then opened behind Firefox (`xdg-desktop-portal-gtk`: "Unhandled parent window type", "Failed to associate portal window with parent window"), and the page waited for it. Once allowed, the answer is kept (permission store, `devices`/`camera`: yes). After a reload the camera works in Google Meet with the microphone switched off.
+- Load in that call, front camera, two samples of 47 s, charger connected: whole processor 40.3% and 40.9% of 8 cores (about 3.2 cores). Of one core: the page 163% and 191%, Firefox itself 80% and 63%, `wireplumber` 9% and 15%. The hottest sensor 49.8 and 42.1 °C at most, graphics 180 MHz in the second sample.
+- The camera's picture is worked out in `wireplumber` (its log: 1280x720, by the graphics chip, about 10 ms a picture), colours included. So the colour files cost at most those 9 to 15% of one core; not compared with a run without them.
+- For comparison, the camera app with the rear camera: 111% of one core, 18% of the whole, graphics at 800 MHz.
+- Repository only, not run: `setup-hardware.sh` step 20 installs the colour files from `X2_CAMERA_COLOURS`. To follow in `setup-lxqt.sh`: the Firefox setting as a default for all users.
+- Open: the portal's question behind Firefox; battery draw during a call (measured on the charger only).
