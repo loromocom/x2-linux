@@ -86,6 +86,13 @@ for f in setup-hardware.sh setup-lxqt.sh appmenu camera fingerprint hibernate id
 done
 [ -z "$missing" ] || no "not beside this script (take the whole repository):$missing"
 
+# The device the system is on, as the kernel numbers it (major:minor).
+rootdev="$ROOT/sys/dev/block/$(mountpoint -d / 2>/dev/null || true)"
+case "$(cat "$rootdev/dm/name" 2>/dev/null) $(cat "$rootdev/dm/uuid" 2>/dev/null)" in
+    "root CRYPT-"*) encrypted=y ;;
+    *) encrypted=n ;;
+esac
+
 # On a system that has a part already, "yes" is the default: X2_HIBERNATE=0
 # takes hibernation out again, swap file and all.
 hib=n; [ ! -e "$ROOT/swapfile" ] || hib=y
@@ -95,7 +102,10 @@ tail=n; [ -z "$(command -v tailscale)" ] || tail=y
 echo
 echo "== what to install"
 echo "Always: fixes for this hardware, battery and sleep settings, LXQt on labwc, the lock screen."
-if [ -z "${X2_HIBERNATE:-}" ]; then
+if [ "$encrypted" = n ]; then
+    echo "Hibernation: left out. It writes the memory to the disk, and this system is not encrypted."
+    X2_HIBERNATE=0
+elif [ -z "${X2_HIBERNATE:-}" ]; then
     echo "Hibernation: saves the session to an 8 GB file and powers off, by itself after a"
     echo "day asleep or at 15%. Still in testing; it changes the start-up image."
     if ask "Hibernation?" $hib; then X2_HIBERNATE=1; else X2_HIBERNATE=0; fi
@@ -134,7 +144,22 @@ echo "  hibernation $(yn "$X2_HIBERNATE"), Tailscale $(yn "$X2_TAILSCALE"), acco
 need=10
 [ "$X2_HIBERNATE" = 0 ] || [ -e "$ROOT/swapfile" ] || need=18
 free=$(df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
-if [ "$free" -ge "$need" ]; then ok "$free GB free"; else no "$free GB free, $need GB needed"; fi
+if [ "$free" -ge "$need" ]; then
+    ok "$free GB free"
+else
+    no "$free GB free, $need GB needed"
+    # Seen on a card (27 Dec 2026): at the first start Nura made the partition as
+    # large as the card, but not the file system in it.
+    part=$(( $(cat "$rootdev/size" 2>/dev/null || echo 0) / 2097152 ))
+    fs=$(df -Pk / | awk 'NR == 2 { print int($2 / 1048576) }')
+    dev=$(sed -n 's/^DEVNAME=//p' "$rootdev/uevent" 2>/dev/null || true)
+    if [ -n "$dev" ] && [ "$part" -gt $((fs * 2 + 2)) ]; then
+        echo "        The system's partition has $part GB, but its file system uses only $fs GB of it."
+        echo "        This lets it use the rest, with the system running:"
+        echo "            sudo resize2fs /dev/$dev"
+        echo "        Then run this again."
+    fi
+fi
 
 if [ "$bad" = 1 ]; then
     echo
@@ -206,7 +231,7 @@ run_script setup-hardware.sh hardware.log
 echo
 echo "=== Both scripts ran to the end."
 # A build that fails does not stop them: the packaged program stays in use.
-left=$(grep -h -E '(^| )NOT |^ *note: |^ *could not |refused by' "$LOGS/desktop.log" "$LOGS/hardware.log" || true)
+left=$(grep -h -E '(^| )NOT |^ *note: |^ *could not |refused by| not installed \(' "$LOGS/desktop.log" "$LOGS/hardware.log" || true)
 if [ -n "$left" ]; then
     echo
     echo "Parts that did not work or wait for something:"

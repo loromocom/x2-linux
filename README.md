@@ -167,11 +167,17 @@ sh install.sh
 
 It asks for the password, about three optional parts and for the time zone, then
 downloads several GB and builds some programs on the tablet. It wants 10 GB
-free, 18 with hibernation (an estimate).
+free, 18 with hibernation (an estimate). On an SD card in a USB reader the
+installer ran for about half an hour; allow two hours for everything around it.
+
+If it says that there is no space on a fresh system: Nura makes its partition as
+large as the disk at the first start, but on one card the file system in it
+stayed small. `install.sh check` recognises that and names the one command
+that puts it right.
 
 | Optional part | Default | Without asking |
 | --- | --- | --- |
-| Hibernation (in testing; an 8 GB file, changes the start-up image) | no | `X2_HIBERNATE=1` or `0` |
+| Hibernation (in testing; an 8 GB file, changes the start-up image; only on an encrypted system) | no | `X2_HIBERNATE=1` or `0` |
 | Tailscale | no | `X2_TAILSCALE=1` or `0` |
 | An account `agent` for work over SSH | no | `X2_AGENT=1` or `0` |
 | Fingerprint reader, cameras | yes, not asked | `X2_FINGERPRINT=0`, `X2_CAMERA=0` |
@@ -188,16 +194,19 @@ manager, program menus, cameras) fails, it goes on, the packaged program stays i
 use, and the end of the output lists it. That happens when Nura has moved to a
 newer version than the one a patch was made for.
 
-**Not tested yet as a whole:** `install.sh` is new (27 December 2026). Its own
-logic has tests, and what the two scripts install is in daily use on the tablet
-they were made on. But the only complete run on a fresh install was in
-mid-December, before the fingerprint reader, the cameras and the own builds were
-added. Reports are welcome.
+**Tested once from start to end** (27 December 2026), on a fresh, unencrypted Nura
+started from an SD card: desktop, Wi-Fi, touch, trackpad, turning the screen,
+both cameras and sound work. It stopped once on the way and showed some smaller
+faults; the mends are in the scripts but have not been through a fresh install
+themselves. Not tried there: the encrypted install to the internal storage, sleep,
+hibernation and the fingerprint reader; those are in daily use or testing on the
+tablet this was made on. Reports are welcome.
 
 Running it again is safe but brings the desktop's settings back to the ones here.
 To run the two scripts by themselves: `sudo mkdir -p /usr/local/sbin`,
-`sh setup-lxqt.sh`, then `sh setup-hardware.sh`. Without `install.sh` in front, hibernation, Tailscale and the
-`agent` account are on unless switched off as above.
+`sh setup-lxqt.sh`, then `sh setup-hardware.sh`. Without `install.sh` in front,
+hibernation (on an encrypted system), Tailscale and the `agent` account are on
+unless switched off as above.
 
 The second machine in the plan and the log (writing the install image, SSH,
 snapshots) is a Mac. Its steps use macOS tools such as `diskutil` and were

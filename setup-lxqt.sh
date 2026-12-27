@@ -23,6 +23,8 @@ MODE="${MODE:-2160x1440@39.992001Hz}"
 
 echo "== 1. packages"
 sudo apk add postmarketos-ui-lxqt labwc swaylock wlr-randr swayidle wlopm
+# Fetches the two fonts of step 8b; not on the console image (27 Dec).
+sudo apk add curl
 # Browser: Firefox with the packaged uBlock Origin extension (installed for all
 # users; Firefox asks once to enable it on first start).
 sudo apk add firefox ublock-origin
@@ -1377,7 +1379,6 @@ done
 echo "$name"
 EOF
 sudo chmod 755 /usr/local/bin/x2-gtk-font
-x2-gtk-font || true
 
 # Manrope (a sans-serif font, SIL Open Font License; not packaged) for the
 # user to choose in LXQt's Appearance settings. One variable-weight file from
@@ -1412,6 +1413,37 @@ x2_mono_font() { # folder  file name  name in the URL  sha256
     fi
 }
 x2_mono_font geistmono 'GeistMono[wght].ttf' 'GeistMono%5Bwght%5D.ttf' d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196
+
+# Manrope 10 for the desktop and Geist Mono for fixed-width text, but only where
+# nothing is chosen yet (a fresh system: 27 Dec). To choose others: LXQt's
+# Appearance settings, Font; it writes the same two files.
+lxqt_conf="$HOME/.config/lxqt/lxqt.conf"
+if [ -e "$HOME/.local/share/fonts/manrope/Manrope[wght].ttf" ] &&
+    ! sed -n '/^\[Qt\]/,/^\[/p' "$lxqt_conf" 2>/dev/null | grep -q '^font='; then
+    mkdir -p "${lxqt_conf%/*}"
+    x2_font='font="Manrope,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1,,0,0"'
+    if grep -q '^\[Qt\]' "$lxqt_conf" 2>/dev/null; then
+        sed -i "/^\[Qt\]/a $x2_font" "$lxqt_conf"
+    else
+        printf '\n[Qt]\n%s\n' "$x2_font" >> "$lxqt_conf"
+    fi
+fi
+if [ -e "$HOME/.local/share/fonts/geistmono/GeistMono[wght].ttf" ] && [ ! -e "$HOME/.config/fontconfig/fonts.conf" ]; then
+    mkdir -p "$HOME/.config/fontconfig"
+    cat > "$HOME/.config/fontconfig/fonts.conf" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<!-- From setup-lxqt.sh; LXQt's Appearance settings write their own over it. -->
+<fontconfig>
+  <include ignore_missing="yes">conf.d</include>
+  <alias>
+    <family>monospace</family>
+    <prefer><family>Geist Mono</family></prefer>
+  </alias>
+</fontconfig>
+EOF
+fi
+x2-gtk-font || true
 
 # The same setting for programs the session starts in the background
 # (Software runs as a service of the user's systemd, which does not read

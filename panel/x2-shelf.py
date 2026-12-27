@@ -122,6 +122,11 @@ rest = rest[:e] + """#WorldClock:hover {
 open(dst + "/lxqt-panel.qss", "w").write(head + panel + q[b:c] + shelf + rest)
 
 def setkey(path, section, key, value):
+    # On a fresh system neither file is there before the first login. A file with
+    # only these keys is enough: LXQt takes the others from /etc/xdg/lxqt.
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w").close()
     L = open(path).read().split("\n"); out = []; insec = False; done = False
     for line in L:
         if line.startswith("["):

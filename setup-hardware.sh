@@ -2416,11 +2416,23 @@ GFILES=/etc/mkinitfs/files/30-x2-hibernate.files
 # hibernation and attached again (x2-hib-quiesce), so they stay attached and
 # must find their hardware as a start that loaded them leaves it.
 GMODS=/etc/mkinitfs/modules/30-x2-hibernate.modules
+# Only on an encrypted system (the root on /dev/mapper/root, as Nura's encrypted
+# install makes it): resume= above names that device, and without encryption the
+# whole memory would lie readable on the disk.
+if [ "${X2_HIBERNATE:-1}" != 0 ]; then
+    x2_dm=/sys/dev/block/$(mountpoint -d /)/dm
+    case "$(cat "$x2_dm/name" 2>/dev/null) $(cat "$x2_dm/uuid" 2>/dev/null)" in
+        "root CRYPT-"*) ;;
+        *) echo "note: this system is not encrypted: hibernation left out"; X2_HIBERNATE=0 ;;
+    esac
+fi
 if [ "${X2_HIBERNATE:-1}" = 0 ]; then
     if [ -e $RHOOK ] || [ -e $CMDL ]; then
-        sudo rm -f $RHOOK $CMDL $GFILES $GMODS /etc/x2-auto-hibernate /etc/x2-auto-hibernate.off /etc/kernel-cmdline.d/91-x2-sync-state.conf
+        sudo rm -f $RHOOK $CMDL $GFILES $GMODS /etc/kernel-cmdline.d/91-x2-sync-state.conf
         sudo mkinitfs
     fi
+    # Not in the block above: a run that broke off half-way leaves these alone.
+    sudo rm -f /etc/x2-auto-hibernate /etc/x2-auto-hibernate.off
     sudo rm -f /etc/systemd/system/hibernate.target /etc/systemd/system/systemd-hibernate.service
     sudo rm -f /usr/local/sbin/x2-hib-quiesce /usr/local/sbin/x2-hib-ready /usr/lib/systemd/system-shutdown/x2-cold-restart /etc/modprobe.d/x2-no-coresight.conf /etc/modprobe.d/x2-no-venus.conf
     sudo systemctl daemon-reload
@@ -2514,6 +2526,7 @@ EOF
         # starts as well, now that the video codec's driver is not loaded.
         printf '%s\n' '# Hibernation (setup-hardware.sh, step 17): see there.' 'fw_devlink.sync_state=timeout' > /tmp/x2-sync-state.conf
         if ! cmp -s /tmp/x2-sync-state.conf /etc/kernel-cmdline.d/91-x2-sync-state.conf; then
+            sudo mkdir -p /etc/kernel-cmdline.d     # not there on a fresh system
             sudo install -m 644 /tmp/x2-sync-state.conf /etc/kernel-cmdline.d/91-x2-sync-state.conf
             sudo rm -f $RHOOK
         fi

@@ -21,10 +21,14 @@ fresh() {       # a fresh made-up tablet and a repository with stand-in scripts
     for d in appmenu camera fingerprint hibernate idle labwc launch-notify look mdview \
             nightlight panel settings squeekboard vnc; do mkdir "$W/repo/$d"; done
     printf '%s\n' '#!/bin/sh' 'echo "sudo $*" >> "$W/calls"' '[ "$1" = apk ] && [ -e "$W/no-network" ] && exit 1' 'exit 0' > "$W/bin/sudo"
-    printf '%s\n' '#!/bin/sh' 'echo "Filesystem 1024-blocks Used Available Capacity Mounted"' 'echo "x 1 1 $(($(cat "$W/free") * 1048576)) 1% /"' > "$W/bin/df"
+    printf '%s\n' '#!/bin/sh' 'echo "Filesystem 1024-blocks Used Available Capacity Mounted"' 'echo "x $(($(cat "$W/total") * 1048576)) 1 $(($(cat "$W/free") * 1048576)) 1% /"' > "$W/bin/df"
     printf '%s\n' '#!/bin/sh' 'case "$1" in -u) cat "$W/uid" ;; *) echo user ;; esac' > "$W/bin/id"
     printf '%s\n' '#!/bin/sh' 'echo 6.18.0' > "$W/bin/uname"
-    echo 40 > "$W/free"; echo 10000 > "$W/uid"
+    printf '%s\n' '#!/bin/sh' 'echo 253:0' > "$W/bin/mountpoint"
+    dev="$W/root/sys/dev/block/253:0"; mkdir -p "$dev/dm"      # encrypted, 57 GB
+    echo root > "$dev/dm/name"; echo CRYPT-LUKS2-0-root > "$dev/dm/uuid"
+    echo $((57 * 2097152)) > "$dev/size"; echo DEVNAME=dm-0 > "$dev/uevent"
+    echo 40 > "$W/free"; echo 56 > "$W/total"; echo 10000 > "$W/uid"
     for s in hardware lxqt; do
         printf '%s\n' 'set -eu' 'echo "== 1. first"' \
             "echo \"$s hib=\$X2_HIBERNATE ts=\$X2_TAILSCALE agent=\$X2_AGENT tz=\${TIMEZONE-none}\" >> \"\$W/calls\"" \
@@ -75,6 +79,17 @@ fresh; echo 12 > "$W/free"; go '' check
 t "12 GB free are enough without hibernation"      [ "$rc" = 0 ]
 EXTRA="X2_HIBERNATE=1"; go '' check; EXTRA=
 t "and not with it"                                [ "$rc" = 1 ]
+t "a full disk is not taken for one that did not grow"  [ "$(grep -c resize2fs "$W/out")" = 0 ]
+
+fresh; rm -r "$dev/dm"; echo DEVNAME=sdb3 > "$dev/uevent"; echo $((29 * 2097152)) > "$dev/size"
+echo 0 > "$W/free"; echo 1 > "$W/total"; go '' check
+t "file system smaller than its partition: refused" [ "$rc" = 1 ]
+t "and the way out is named"                       out "sudo resize2fs /dev/sdb3"
+
+fresh; rm -r "$dev/dm"; go '\n\n\n\n'
+t "not encrypted: hibernation not asked, left out" calls "hardware hib=0 ts=0 agent=0"
+EXTRA="X2_HIBERNATE=1 X2_YES=1"; : > "$W/calls"; go ''; EXTRA=
+t "not encrypted: left out also when asked for"    calls "hardware hib=0 ts=0 agent=0"
 
 fresh; go '\n\n\n\n\n'
 t "defaults: installs"                             [ "$rc" = 0 ]
@@ -108,6 +123,10 @@ t "a script fails: the next is not run"            [ "$(grep -c '^hardware' "$W/
 fresh; : > "$W/soft-hardware"; : > "$W/soft-lxqt"; EXTRA="X2_YES=1"; go ''; EXTRA=
 t "a part not built: goes on"                      [ "$rc" = 0 ]
 t "a part not built: listed at the end"            [ "$(grep -c '^  - the .* thing was NOT built' "$W/out")" = 2 ]
+
+fresh; echo 'echo "   Manrope not installed (download failed, or the file has changed upstream)" >&2' >> "$W/repo/setup-lxqt.sh"
+EXTRA="X2_YES=1"; go ''; EXTRA=
+t "a font not fetched: listed at the end"          out "^  - Manrope not installed"
 
 echo
 if [ "$failed" = 0 ]; then echo "all $n passed"; else echo "some FAILED"; exit 1; fi
