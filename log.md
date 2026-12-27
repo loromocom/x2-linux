@@ -3127,3 +3127,15 @@ Read only, from `/var/log/x2-sleep.log`.
 - After a new login (the running program is the new one, checked): the owner's turn with a maximised terminal and Tablet settings in a corner passed; both still open, no core dumps. The terminal that was gone after the earlier turn did not repeat; cause unknown.
 - Pictures taken anew at 1.625, all 28 looked at. The pointer rests elsewhere in `desk.sh`: at its first place it lit up the close button in the upright pictures.
 - Not tried by hand: a turn with a VNC viewer connected, with the touch locker (`peanutbutter`) on, and with a real external display.
+
+### Snapshot with the scale and the window change in it (27 Dec, 02:37Z to 02:41Z)
+
+- `./snapshot-tablet.sh`: `snapshots/x2-11-20261226-….tar.gz` (taken 02:37Z), 1.8 GB, 84,942 entries, SHA-256 `70fc18ac00f1ef822a7fe91e2ba115c5879802f9d203f9eabe1ad26fb38e5162`, matches what the tablet sent; `gzip -t` fine; about 250 s. Looked up in it: the new `labwc`, scale 1.625, the camera colour files.
+- The two snapshots before (25 Dec, which the card was made from, and 26 Dec, 23:19Z) are deleted, the owner's decision, after the new archive was read back against its checksum and compared with them: no file of the personal folders was in an older one only.
+
+### The rescue card refreshed from this snapshot (27 Dec, 02:47Z to 03:08Z)
+
+- Owner: yes, after `lsblk`. `rescue-card/x2-sd-refresh.sh`, the three stages as on 25 Dec; the card keeps its encryption, passphrase and disk IDs.
+- Unpacked in 13.5 min (3.9 GB); the checksum of what the tablet received is the archive's. Page cache dropped, every file compared with the archive: no differences (5 min).
+- Kernel image with the card's IDs written to its first partition, 31,662,080 bytes, reads back equal. Hibernation off on the card. On it: the new `labwc`, scale 1.625, the camera colour files. Unmounted and locked.
+- Owner's boot test (27 Dec): passed. The card starts, both cameras work, colours in order. Looked at over SSH while it ran from the card: `/` and `/boot` are the card's, no internal partition mounted, the new `labwc` runs, Wi-Fi is up, no failed units.
