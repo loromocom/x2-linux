@@ -99,8 +99,9 @@ Installed and in daily use since 18 December 2026:
   aligned, with the keyboard cover on or off.
 - Lock screen for keyboard and for touch; the fingerprint reader wakes and
   unlocks with one touch.
-- Both cameras (photos and video), with modules built for the running kernel;
-  to be built again after each kernel update (`camera/README.md`).
+- Both cameras (photos, video, calls in Firefox), with modules built for the
+  running kernel; to be built again after each kernel update. True colours need
+  one more step, with a ChromeOS recovery drive (`camera/README.md`).
 - System updates from the settings window: the list first, then, with the
   password, the installation, with checks of the start-up image, the services
   and the parts that are our own builds. New on 26 December; the first real
@@ -110,18 +111,20 @@ Installed and in daily use since 18 December 2026:
 
 Not working or not possible: telling the folded-back cover apart, switching
 the pen charger off, a shorter developer screen at boot. The rear camera's
-lens is not focused. The current state is the table at the top of `PLAN.md`; the wiki's status and limitations pages say the same
-for readers.
+lens is not focused. The current state is the table at the top of `PLAN.md`;
+the wiki's status and limitations pages say the same for readers, and can be a
+few days behind.
 
 ## What is here
 
 | Path | Purpose |
 | --- | --- |
+| `install.sh` | The whole setup on a fresh Nura: checks the tablet, asks about the optional parts, runs the two scripts below, lists what did not work. Tests in `install/`. |
 | `setup-hardware.sh` | System side: packages, trackpad fix, charge cap, lid and tablet-mode service, sleep hooks, power saving. Run on the tablet. |
 | `setup-lxqt.sh` | Desktop side: the LXQt on labwc session, display, keys, rotation, on-screen keyboard, lock screen, look. Run on the tablet as the normal user. |
 | `PLAN.md` | The plan, phase by phase, with ground rules, backlog and what is open. |
 | `log.md` | The technical record: commands, output that mattered, findings, test results, decisions. |
-| `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, and a display colour matrix in wlroots. |
+| `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, windows that stay on the screen when it turns, the pointer of a VNC viewer, and a display colour matrix in wlroots. |
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them; system updates (`x2-update`), with tests. |
 | `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
@@ -140,18 +143,61 @@ for readers.
 | `docs/` | Design notes and plans for single features. |
 | `AGENTS.md`, `CLAUDE.md` | Briefing and ground rules for an AI coding agent; `CLAUDE.md` points at `AGENTS.md`. |
 
-## Rebuilding from scratch
+## Installing
 
-1. Follow `PLAN.md` phases 0 to 3 to boot the tablet from a USB stick, and
-   phase 6 to install to internal storage. The wiki's installation guide
-   covers the same ground in order.
-2. On the tablet, as the normal user with sudo:
-   `sh setup-hardware.sh`, then `sh setup-lxqt.sh`, then reboot.
-3. Optional: `x2-lock set` to choose the touch passcode.
+For this model series (11-da0000) and Nura v26.12 only; on anything else, read
+the scripts as notes, not as an installer.
 
-Both scripts are safe to run again; they back up files before changing them.
-They are written for this model series (11-da0000) and this release; on
-anything else, read them as notes, not as an installer.
+**1. Nura itself, by hand.** This erases ChromeOS and everything on the tablet:
+make a backup and a ChromeOS recovery drive first. The steps (developer mode,
+the image on a USB stick, the encrypted install to the internal storage) are in
+the wiki's guide, <https://loromo.com/hp-x2-11/install/>. Take the newest
+console image, see "Not in this repository" below.
+
+**2. Everything else.** On the tablet, started from its internal storage, as the
+normal user, with Wi-Fi connected (`nmtui`) and the charger on:
+
+```sh
+sudo apk add git
+git clone https://github.com/loromocom/x2-linux.git
+cd x2-linux
+sh install.sh check     # looks only: is this tablet ready?
+sh install.sh
+```
+
+It asks for the password, about three optional parts and for the time zone, then
+downloads several GB and builds some programs on the tablet. It wants 10 GB
+free, 18 with hibernation (an estimate).
+
+| Optional part | Default | Without asking |
+| --- | --- | --- |
+| Hibernation (in testing; an 8 GB file, changes the start-up image) | no | `X2_HIBERNATE=1` or `0` |
+| Tailscale | no | `X2_TAILSCALE=1` or `0` |
+| An account `agent` for work over SSH | no | `X2_AGENT=1` or `0` |
+| Fingerprint reader, cameras | yes, not asked | `X2_FINGERPRINT=0`, `X2_CAMERA=0` |
+
+Most other steps have such a switch too: `grep "skip with" setup-*.sh`.
+
+**3. Restart** (`sudo reboot`), then in a terminal on the desktop: `x2-lock set`
+for the touch passcode, `fprintd-enroll` for a finger, and `camera/README.md` for
+the cameras' colours.
+
+If a step fails, the installer stops, names it and says where the full output
+is; run it again once that is mended. If one of the builds (panel, window
+manager, program menus, cameras) fails, it goes on, the packaged program stays in
+use, and the end of the output lists it. That happens when Nura has moved to a
+newer version than the one a patch was made for.
+
+**Not tested yet as a whole:** `install.sh` is new (27 December 2026). Its own
+logic has tests, and what the two scripts install is in daily use on the tablet
+they were made on. But the only complete run on a fresh install was in
+mid-December, before the fingerprint reader, the cameras and the own builds were
+added. Reports are welcome.
+
+Running it again is safe but brings the desktop's settings back to the ones here.
+To run the two scripts by themselves: `sudo mkdir -p /usr/local/sbin`,
+`sh setup-lxqt.sh`, then `sh setup-hardware.sh`. Without `install.sh` in front, hibernation, Tailscale and the
+`agent` account are on unless switched off as above.
 
 The second machine in the plan and the log (writing the install image, SSH,
 snapshots) is a Mac. Its steps use macOS tools such as `diskutil` and were
@@ -182,9 +228,10 @@ stayed. `AGENTS.md` holds the rules that work followed.
 
 ## Not in this repository
 
-- **Install image** (560 MB), a public download:
-  `https://images.nura.eco/bpo/v26.12/google-trogdor/console/20261213-0641/20261213-0641-nura-v26.12-console-google-trogdor.img.xz`
-  SHA-256 `83a97e59232643eccf063b446905bd6fd3d4595a675ed6ae8a34f303c30c9e26`
+- **Install image** (560 MB): the newest one in
+  <https://images.nura.eco/bpo/v26.12/google-trogdor/console/>, with its
+  checksum beside it. Nura keeps only the last few; the one used here
+  (20261213-0641) is gone from there.
 - **Snapshots** (`snapshots/`): they contain the Wi-Fi password and other
   secrets in readable form and stay on the Mac.
 - **Saved wiki pages** (`* - Nura Wiki.html`): the plan and the log refer to

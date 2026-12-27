@@ -2217,7 +2217,7 @@ elif [ ! -e "$FP_PATCH" ]; then
     echo "   fingerprint/crfpmoc-x2.patch not found next to this script: skipped"
 else
     sudo apk add fprintd libfprint
-    sudo apk add --virtual .x2-fp-build build-base meson samurai glib-dev \
+    sudo apk add --virtual .x2-fp-build git build-base meson samurai glib-dev \
         libgusb-dev libgudev-dev nss-dev pixman-dev openssl-dev
     mkdir -p "$FP_DIR"
     [ -d "$FP_DIR/libfprint" ] || git clone https://gitlab.freedesktop.org/libfprint/libfprint.git "$FP_DIR/libfprint"
