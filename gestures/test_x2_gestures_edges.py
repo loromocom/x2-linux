@@ -1,10 +1,11 @@
-"""Tests for the edge swipes of the touchscreen in x2-gestures (written by
-setup-hardware.sh). Run on any machine:
+"""Tests for the edge swipes and the four fingers of the touchscreen in x2-gestures
+(written by setup-hardware.sh). Run on any machine:
     python3 -m unittest gestures/test_x2_gestures_edges.py
 
 The program runs as it stands in the repository, without its devices: a made-up
 finger on a screen of 233 x 155 mm, and a keyboard that notes what it is told.
-labwc's part, which finger is a swipe at all, is tested by labwc/test-x2-edge.c.
+labwc's part, which fingers are a gesture at all, is tested by labwc/test-x2-edge.c
+and labwc/test-x2-hand.c.
 """
 import importlib.util
 import os
@@ -46,10 +47,12 @@ class Edges(unittest.TestCase):
         self.g = g = load()
         self.calls = []
         self.ours, self.hidden, self.osk, self.launcher = True, True, False, []
+        self.closes = True
         g.log = lambda msg: None
         g.time.sleep, self.sleep = (lambda s: None), g.time.sleep
         g.orientation = lambda: "normal"
         g.labwc_swipes = lambda: self.ours
+        g.labwc_closes_launcher = lambda: self.closes
         g.osk_visible = lambda: self.osk
         g.osk_hide = lambda: self.calls.append("keyboard away")
         g.panel_reveal = self.reveal
@@ -180,6 +183,142 @@ class Edges(unittest.TestCase):
         self.lift()
         self.assertEqual(self.calls, [])
         self.assertFalse(self.engine.alt)
+
+    def test_four_fingers_together(self):
+        self.engine.command("fingers-together")
+        self.assertTrue(self.engine.alt)
+        self.assertEqual(self.keys.down, ["Alt", "Tab", "Shift", "Tab"])
+        self.engine.command("fingers-together")
+        self.assertFalse(self.engine.alt)
+        self.assertEqual(self.keys.down[-1], "Esc")
+
+    def test_the_keyboard_and_the_launcher_go_before_the_switcher_comes(self):
+        self.osk, self.launcher = True, [42]
+        self.engine.command("fingers-together")
+        self.assertEqual(self.calls, ["kill 42", "keyboard away"])
+        self.assertTrue(self.engine.alt)
+
+    def test_four_fingers_up_shows_both_desktops(self):
+        self.osk = True
+        self.engine.command("fingers-up")
+        self.assertEqual(self.calls, ["keyboard away"])
+        self.assertTrue(self.engine.alt and self.engine.wide)
+        self.assertEqual(self.keys.down, ["Alt", "Ctrl", "Tab", "Shift", "Tab"])
+        self.keys.down.clear()
+        self.engine.command("fingers-up")         # it is open already
+        self.assertTrue(self.engine.alt)
+        self.assertEqual(self.keys.down, [])
+        self.engine.command("fingers-down")
+        self.assertFalse(self.engine.alt)
+        self.assertEqual(self.keys.down, ["Esc"])
+
+    def test_four_fingers_up_with_this_desktops_switcher_open(self):
+        self.engine.overview(False)
+        self.keys.down.clear()
+        self.engine.command("fingers-up")
+        self.assertEqual(self.keys.down, ["Esc", "Alt", "Ctrl", "Tab", "Shift", "Tab"])
+        self.assertTrue(self.engine.wide)
+
+    def test_four_fingers_up_again_after_every_way_it_can_end(self):
+        for end in ("switcher-closed", "cancel", "fingers-down", "fingers-together"):
+            self.engine.command("fingers-up")
+            self.assertTrue(self.engine.alt, end)
+            self.engine.command(end)
+            self.assertFalse(self.engine.alt, end)
+            self.keys.down.clear()
+            self.engine.command("fingers-up")
+            self.assertEqual(self.keys.down, ["Alt", "Ctrl", "Tab", "Shift", "Tab"], end)
+            self.engine.command("cancel")
+
+    def test_four_fingers_down_with_nothing_open(self):
+        self.engine.command("fingers-down")
+        self.assertEqual((self.calls, self.keys.down), ([], []))
+        self.assertFalse(self.engine.alt)
+
+    def test_four_fingers_to_a_side(self):
+        self.engine.command("fingers-left")
+        self.assertEqual(self.keys.down, ["Ctrl", "Alt", "Right"])
+        self.keys.down.clear()
+        self.engine.command("fingers-right")
+        self.assertEqual(self.keys.down, ["Ctrl", "Alt", "Left"])
+        self.assertFalse(self.engine.alt)
+
+    def test_four_fingers_to_a_side_with_the_switcher_open(self):
+        self.engine.overview(False)
+        self.keys.down.clear()
+        self.engine.command("fingers-left")
+        self.assertEqual(self.keys.down, ["Esc", "Ctrl", "Alt", "Right"])
+        self.assertFalse(self.engine.alt)
+
+    def test_labwc_has_closed_the_switcher(self):
+        self.engine.overview(False)
+        self.keys.down.clear()
+        self.engine.command("switcher-closed")
+        self.assertFalse(self.engine.alt)
+        self.assertIsNone(self.engine.deadline)
+        self.assertEqual(self.keys.down, [])      # no Esc for the program
+        self.engine.tapped("touch", 80)           # the same tap, seen here too
+        self.assertEqual(self.keys.down, [])
+
+    def test_a_tap_in_the_launcher_is_labwcs_business(self):
+        self.launcher = [42]
+        self.engine.tapped("touch", 80)
+        self.assertEqual(self.calls, [])
+        self.closes = False                       # the packaged one
+        self.engine.tapped("touch", 80)
+        self.assertEqual(self.calls, ["kill 42"])
+
+    def test_what_a_long_press_is_on(self):
+        g = self.g
+        h = g.Hold.__new__(g.Hold)
+        h.since = 100.0
+        up = [0.0]
+        h.from_bottom = lambda: up[0]
+        g.panel_hidden = lambda: self.hidden
+
+        def on(mm, *told):
+            up[0] = mm
+            return g.pressed_on(h, told or ("", 0.0))
+
+        # labwc says it, wherever that is: here the panel above the keyboard
+        self.osk, self.hidden = True, False
+        for place in "panel", "list", "keyboard", "other":
+            for mm in 3, 20, 47, 80:
+                self.assertEqual(on(mm, place, 100.01), place)
+        self.assertEqual(on(47, "panel", 99.9), "panel")      # its word came first
+        self.hidden = True                                    # the strip it leaves
+        self.assertEqual(on(0.5, "panel", 100.01), "other")
+        # No word about this press: by the distance
+        for osk, hidden, want in ((False, False, ["panel", "other", "other", "other"]),
+                                  (False, True, ["other"] * 4),
+                                  (True, True, ["keyboard", "keyboard", "other", "other"]),
+                                  (True, False, ["panel", "keyboard", "keyboard", "other"])):
+            self.osk, self.hidden = osk, hidden
+            self.assertEqual([on(mm) for mm in (3, 20, 47, 80)], want)
+            self.assertEqual([on(mm, "other", 90.0) for mm in (3, 20, 47, 80)], want)
+
+    def test_what_labwc_says(self):
+        g = load()
+        with tempfile.TemporaryDirectory() as d:
+            mark = os.path.join(d, "mark")
+            real, g.glob.glob = g.glob.glob, lambda p: [mark]
+            g.open = lambda p, *a: open(mark + ".comm" if p == "/proc/7/comm" else p, *a)
+            try:
+                with open(mark + ".comm", "w") as f:
+                    f.write("labwc\n")
+                for text, swipes, closes in (("7 closes-launcher\n", True, True),
+                                             ("7 closes-launcher tells-place\n", True, True),
+                                             ("7\n", True, False), ("", False, False),
+                                             ("x\n", False, False)):
+                    with open(mark, "w") as f:
+                        f.write(text)
+                    self.assertEqual((g.labwc_swipes(), g.labwc_closes_launcher()),
+                                     (swipes, closes), text)
+                with open(mark + ".comm", "w") as f:
+                    f.write("sway\n")
+                self.assertFalse(g.labwc_swipes())
+            finally:
+                g.glob.glob = real
 
 
 if __name__ == "__main__":

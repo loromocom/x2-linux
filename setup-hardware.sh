@@ -958,7 +958,9 @@ echo "== 9. trackpad and touchscreen gestures (x2-gestures)"
 # which setup-lxqt.sh binds to x2-launcher. It also acts on swipes from the edges
 # of the touchscreen, which our labwc recognises (labwc/edge-swipe.patch, 28 Dec
 # 2026): up from the bottom a short way shows the panel, farther the window
-# switcher; in from a side, without the keyboard cover, is the Back key. A tap
+# switcher; in from a side, without the keyboard cover, is the Back key. And on
+# four fingers there (labwc/four-fingers.patch, 28 Dec 2026): pinched together
+# the window switcher, to a side the other desktop. A tap
 # outside the switcher or the launcher closes it. A finger or the pen held still sends a
 # right-click (step 8). Root, because it reads input devices and creates two;
 # about 12 MB with its libinput reader.
@@ -997,15 +999,24 @@ and on the touchscreen:
   1 finger in from the left or right edge, without the keyboard cover   the
                          Back key, for the program in front. With the window
                          switcher or the launcher open: close that
+  4 fingers pinched together   open the window switcher, or close it. (Not the
+                         launcher, as on the trackpad)
+  4 fingers left/right   the other desktop, as on the trackpad
+  4 fingers up           the switcher with the windows of both desktops, as on
+                         the trackpad; 4 fingers down close it
 
-Our labwc (labwc/edge-swipe.patch) sees to it that a program does not get these
-swipes too: it recognises them and writes edge-bottom, edge-left or edge-right to
-the control pipe below. With the packaged labwc there is only the swipe up as
-it was before: a hidden panel first, the switcher at the next swipe.
+Our labwc (labwc/edge-swipe.patch, labwc/four-fingers.patch) sees to it that a
+program does not get these too: it recognises them and writes edge-bottom,
+edge-left or edge-right, fingers-together, fingers-left, fingers-right,
+fingers-up or fingers-down to the control pipe below. With the packaged labwc
+there is only the swipe up as it was before: a hidden panel first, the switcher
+at the next swipe.
 
-A tap or click, on the trackpad or the screen, ends an open switcher: on a
-thumbnail labwc picks that window, anywhere else the switcher just closes.
-A tap or click outside the open launcher closes the launcher.
+A tap or click ends an open switcher: on a thumbnail labwc picks that window,
+anywhere else the switcher just closes. One outside the open launcher closes the
+launcher. Our labwc does both itself (labwc/dim-outside.patch), for the mouse and
+the pen too, dims what is outside, and writes switcher-closed. With the packaged
+labwc this program does it, for the trackpad and the screen.
 
 Holding a finger or the pen still on the screen sends a right-click from a
 virtual mouse (this was the separate x2-longpress service until 2026-12-16).
@@ -1297,15 +1308,45 @@ def panel_reveal():
 
 def labwc_swipes():
     """True while the labwc that runs recognises the edge swipes itself (our
-    build): it then leaves a file with its process number."""
+    build)."""
+    return labwc_says() is not None
+
+
+def labwc_closes_launcher():
+    """True if that labwc also closes the launcher at a tap outside it."""
+    return "closes-launcher" in (labwc_says() or ())
+
+
+def pressed_on(h, told):
+    """What the hold h is on: "panel", "list" (the windows of one of its buttons),
+    "keyboard" or "other". told: the last word of labwc about a finger or the pen
+    that came down, and when it came."""
+    place, when = told
+    if place and when > h.since - 0.3:
+        # A hidden panel leaves a strip at the edge.
+        return "other" if place == "panel" and panel_hidden() else place
+    # The packaged labwc does not say. By the distance from the bottom edge:
+    # right as long as the keyboard and the panel are not showing together.
+    up = h.from_bottom()
+    if up < PANEL_MM and not panel_hidden():
+        return "panel"
+    if up < OSK_MM + PANEL_MM and osk_visible() \
+            and up < OSK_MM + (0 if panel_hidden() else PANEL_MM):
+        return "keyboard"
+    return "other"
+
+
+def labwc_says():
+    """Our labwc leaves a file with its process number and, after it, words for
+    what else it sees to. Those words; None if no such labwc is running."""
     for path in glob.glob("/run/user/*/x2-labwc-edges"):
         try:
-            pid = int(open(path).read())
-            if open(f"/proc/{pid}/comm").read().strip() == "labwc":
-                return True
+            pid, *words = open(path).read().split()
+            if open(f"/proc/{int(pid)}/comm").read().strip() == "labwc":
+                return words
         except (OSError, ValueError):
             pass
-    return False
+    return None
 
 
 def orientation():
@@ -1496,9 +1537,56 @@ class Engine:
             self.tap(KEY_BACK)
             log("back")
 
+    def make_room(self):
+        """Before the switcher opens: away with the on-screen keyboard (see
+        Touch.frame()) and the launcher."""
+        for pid in launcher_pids():
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+        if osk_visible():
+            osk_hide()
+            time.sleep(0.2)
+
+    def hand(self, what):
+        """Four fingers on the screen, as our labwc has seen them. Together:
+        the switcher, or away with it. To a side: the other desktop, the picture
+        following the fingers. Up and down: as on the trackpad, see updown()."""
+        if what == "up" and self.alt and self.wide:
+            return
+        opened = self.alt
+        self.close(False)
+        if what == "up":
+            log("touch: four fingers up: switcher, both desktops")
+            self.make_room()
+            self.overview(True)
+        elif what == "down":
+            log("touch: four fingers down" + (": switcher closed" if opened else ""))
+        elif what in ("left", "right"):
+            log(f"touch: four fingers to the {what}: the other desktop")
+            self.desktop(what == "left")
+        elif opened:
+            log("touch: four fingers together: switcher closed")
+        else:
+            log("touch: four fingers together: switcher")
+            self.make_room()
+            self.overview(False)
+
     def command(self, word):
         if word == "back":
             self.back()
+            return
+        if word.startswith("fingers-"):
+            self.hand(word[8:])
+            return
+        if word == "switcher-closed":
+            # Our labwc has ended it, at a click or tap. Let go of Alt now: a
+            # mouse click is not seen here, and the next key would be typed
+            # with Alt until the switcher's time is up.
+            if self.alt:
+                log("switcher: ended by a click or tap")
+                self.close(True)
             return
         if word == "next":
             self.step(1); self.close(True)
@@ -1529,6 +1617,8 @@ class Engine:
             self.close(False)
             log(f"switcher: ended by a tap ({where})")
         elif launcher_pids():
+            if labwc_closes_launcher():
+                return
             # Typing on the on-screen keyboard is not a tap outside.
             if from_bottom is not None and from_bottom < OSK_MM and osk_visible():
                 return
@@ -2001,10 +2091,7 @@ class Touch:
             log("touch: short swipe up from the bottom edge: panel")
 
     def switcher(self):
-        if osk_visible():
-            # Away with it first: see frame()
-            osk_hide()
-            time.sleep(0.2)
+        self.engine.make_room()
         log(f"touch: long swipe up from the bottom edge ({self.up:.0f} mm)")
         self.engine.command("overview")
 
@@ -2070,6 +2157,7 @@ def main():
         log(f"long-press: no virtual mouse: {err}")
         mouse = None
     allow = allow_list()
+    told = ("", 0.0)     # what labwc says was pressed last, and when it said so
     holds = []
     holds_retry = 0.0
     keys = None          # keyd's keyboard, read for the tasks key and the
@@ -2194,13 +2282,17 @@ def main():
             if d is not None and time.monotonic() >= d:
                 h.fired = True
                 app = front_app()
-                if h.from_bottom() < PANEL_MM and not panel_hidden():
+                place = pressed_on(h, told)
+                if place == "list" and h.kind == "pen":
+                    # The menu opens under the pen, with "Close" there, and
+                    # lifting it is a click. (labwc keeps a finger from it.)
+                    log("long press (pen) on a list of windows: left alone")
+                elif place in ("panel", "list"):
                     # The panel has no long press of its own; its menus
                     # (close a window, configure) need a right-click.
                     mouse.right_click(h.where())
                     log(f"right-click ({h.kind}) on the panel")
-                elif (h.from_bottom() < OSK_MM + PANEL_MM and osk_visible()
-                      and h.from_bottom() < OSK_MM + (0 if panel_hidden() else PANEL_MM)):
+                elif place == "keyboard":
                     # Holding a key (Backspace repeating, say) is not a
                     # right-click at wherever the pointer happens to be.
                     log(f"long press ({h.kind}) on the on-screen keyboard: left alone")
@@ -2248,6 +2340,8 @@ def main():
                         touch.swiped_up()
                 elif word in ("edge-left", "edge-right"):
                     engine.back()
+                elif word in ("on-panel", "on-list", "on-keyboard", "on-other"):
+                    told = (word[3:], time.monotonic())
                 else:
                     engine.command(word)
 

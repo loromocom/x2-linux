@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds labwc 0.20.3 with six changes (the first: labwc/touch-cancel.patch,
+# Builds labwc 0.20.3 with ten changes (the first: labwc/touch-cancel.patch,
 # a cancelled touch is taken off labwc's list of fingers, like a lifted one)
 # and installs the one program file as /usr/local/bin/labwc. The packaged /usr/bin/labwc
 # stays untouched. The session launcher (/usr/local/bin/startlxqt-labwc,
@@ -25,7 +25,7 @@
 # package is not touched. Also built: /usr/local/bin/x2-nightlight
 # (nightlight/x2-nightlight.c), the client that Tablet settings drives. The
 # unit tests (labwc/test-x2-ctm.c, nightlight/test-x2-nightlight.c, and
-# labwc/test-x2-fit.c and test-x2-edge.c for the last two changes) run before anything is built; the
+# labwc/test-x2-fit.c, test-x2-edge.c and test-x2-hand.c for later changes) run before anything is built; the
 # build stops if one fails. Design:
 # docs/superpowers/specs/2026-12-19-night-light-design.md. X2_NO_CTM=1 in
 # labwc's environment switches the matrix off without a rebuild.
@@ -54,6 +54,32 @@
 # layer, so in tablet mode there was no way out of one. Unit tests:
 # labwc/test-x2-edge.c.
 #
+# Seventh change (labwc/four-fingers.patch with labwc/x2-hand.h, 28 Dec 2026): four
+# fingers on the touchscreen, pinched together or all one way. From the fourth
+# on no program gets any of them. The first ones on a window are held back for a
+# moment (60 ms one alone, 120 ms two or three), because a program that has had a
+# touch cancelled may still think a mouse button is down (GTK 3). x2-gestures does
+# the rest. Unit tests: labwc/test-x2-hand.c.
+#
+# Eighth change (labwc/dim-outside.patch, 28 Dec 2026): the screen around the
+# launcher and around the window switcher is dimmed, and a click or tap there
+# closes them without reaching the program underneath. The on-screen keyboard is
+# left out. Tried with real windows, in a hidden desktop: labwc/test_x2_outside.py.
+#
+# Ninth change (labwc/touch-focus.patch, 28 Dec 2026): while a finger is on a
+# program, the hidden pointer stays off all programs until it is moved, and a finger
+# on the panel no longer brings a window to the front. A long press on a task in the
+# panel often brought up the panel's own menu instead of the task's. Tried with a
+# test touchscreen, in a hidden desktop: labwc/test_x2_touch.py.
+#
+# Tenth change (labwc/long-press.patch, 28 Dec 2026): long presses on the panel.
+# labwc tells x2-gestures what a finger or the pen came down on: the panel, the
+# on-screen keyboard or something else. x2-gestures went by the distance from the
+# bottom edge, and took a panel above the keyboard for the keyboard: no long press
+# there. And a finger that rests on the panel is held back until it is lifted or
+# moves, so that after a long press lifting it is no click: in the list of windows
+# over a button that click was on "Close". Same test.
+#
 # Back to the packaged labwc:  sudo rm /usr/local/bin/labwc  (then log out
 # and in). After a labwc upgrade the launcher ignores this copy by itself;
 # the fix then needs a new look (is it upstream? does the patch still fit?).
@@ -62,6 +88,9 @@
 #   X2LABWC_KEEP_BUILD_DEPS=1  leave the build packages installed
 #   X2LABWC_NO_INSTALL=1       build only; the program is left in the work folder,
 #                              build/labwc, to be tried first
+#   X2LABWC_TEST_TOUCH=1       also build/labwc-test-touch, the same with a
+#                              touchscreen and a pen for a hidden desktop, moved by a pipe
+#                              (labwc/test-touch.patch); it is never installed
 set -eu
 VER=0.20.3
 SHA=1e70a5b74f149c5b47da76063dbdf967c44b2d7b6e94d3fdf65f70fc252f65c9
@@ -110,6 +139,8 @@ cc -std=c11 -Wall -Wextra -Werror -o test-x2-fit "$HERE/test-x2-fit.c"
 ./test-x2-fit
 cc -std=c11 -Wall -Wextra -Werror -o test-x2-edge "$HERE/test-x2-edge.c" -lm
 ./test-x2-edge
+cc -std=c11 -Wall -Wextra -Werror -o test-x2-hand "$HERE/test-x2-hand.c" -lm
+./test-x2-hand
 cc -std=c11 -Wall -Wextra -Werror -I"$HERE" -o test-x2-nightlight "$NL/test-x2-nightlight.c" -lm
 ./test-x2-nightlight
 
@@ -134,6 +165,11 @@ cp "$HERE/x2-fit.h" "labwc-$VER/include/x2-fit.h"
 patch -d "labwc-$VER" -p1 < "$HERE/window-fit.patch"
 cp "$HERE/x2-edge.h" "labwc-$VER/include/x2-edge.h"
 patch -d "labwc-$VER" -p1 < "$HERE/edge-swipe.patch"
+cp "$HERE/x2-hand.h" "labwc-$VER/include/x2-hand.h"
+patch -d "labwc-$VER" -p1 < "$HERE/four-fingers.patch"
+patch -d "labwc-$VER" -p1 < "$HERE/dim-outside.patch"
+patch -d "labwc-$VER" -p1 < "$HERE/touch-focus.patch"
+patch -d "labwc-$VER" -p1 < "$HERE/long-press.patch"
 # wlroots with the colour matrix patch, as labwc's subproject.
 WLR="labwc-$VER/subprojects/wlroots"
 tar xzf "wlroots-$WLR_VER.tar.gz" -C "labwc-$VER/subprojects"
@@ -170,6 +206,14 @@ got=$(build/labwc -v)
 if [ "$want" != "$got" ]; then
     echo "built: $got" >&2; echo "packaged: $want" >&2
     echo "they differ: not installed" >&2; exit 1
+fi
+if [ "${X2LABWC_TEST_TOUCH:-0}" = 1 ]; then
+    cp build/labwc build/labwc.real
+    patch -d "labwc-$VER" -p1 < "$HERE/test-touch.patch"
+    meson compile -C build labwc >>build.log 2>&1 || {
+        grep -E "error:|FAILED" build.log | cut -c1-300 | head -40; exit 1; }
+    mv build/labwc build/labwc-test-touch
+    mv build/labwc.real build/labwc
 fi
 if [ "${X2LABWC_NO_INSTALL:-0}" = 1 ]; then echo "built, not installed: $WORK/build/labwc"; exit 0; fi
 # The night light's client, against the same protocol file.

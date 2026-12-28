@@ -1,0 +1,85 @@
+diff --git a/include/input/touch.h b/include/input/touch.h
+index 27e6a26..3e60dbe 100644
+--- a/include/input/touch.h
++++ b/include/input/touch.h
+@@ -2,9 +2,14 @@
+ #ifndef LABWC_TOUCH_H
+ #define LABWC_TOUCH_H
+ 
++#include <stdbool.h>
++
+ struct seat;
+ 
+ void touch_init(struct seat *seat);
+ void touch_finish(struct seat *seat);
+ 
++/* x2: is a finger on a program's surface (not on labwc's own parts)? */
++bool touch_on_program(struct seat *seat);
++
+ #endif /* LABWC_TOUCH_H */
+diff --git a/src/input/cursor.c b/src/input/cursor.c
+index f99a53a..37f18c3 100644
+--- a/src/input/cursor.c
++++ b/src/input/cursor.c
+@@ -708,6 +708,20 @@ cursor_process_motion(uint32_t time, double *sx, double *sy)
+ static void
+ _cursor_update_focus(void)
+ {
++	/*
++	 * x2: a finger on a program has taken the hidden pointer off all of them
++	 * (touch_down()). It stays off until it is moved. Else it came back with
++	 * the next window that changed, and when it was then shown for the
++	 * right-click of a long press, the program got a "leave" and an "enter"
++	 * at once (cursor_update_image()). Qt makes one step of the two, takes the
++	 * whole window for what is under the pointer, and as long as the finger
++	 * is down the right-click goes there and not to the button: a long press
++	 * on a task in the panel brought up the panel's own menu.
++	 */
++	if (!server.seat.cursor_visible && touch_on_program(&server.seat)) {
++		return;
++	}
++
+ 	/* Focus surface under cursor if it isn't already focused */
+ 	struct cursor_context ctx = get_cursor_context();
+ 
+diff --git a/src/input/touch.c b/src/input/touch.c
+index 050620f..b4bac78 100644
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -43,6 +43,18 @@ struct touch_point {
+ 	struct wl_list link; /* seat.touch_points */
+ };
+ 
++bool
++touch_on_program(struct seat *seat)
++{
++	struct touch_point *touch_point;
++	wl_list_for_each(touch_point, &seat->touch_points, link) {
++		if (touch_point->surface) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ static struct wlr_surface *
+ touch_get_coords(struct seat *seat, struct wlr_touch *touch, double x, double y,
+ 		double *x_offset, double *y_offset)
+@@ -193,10 +205,16 @@ touch_down(struct seat *seat, struct wlr_touch_down_event *event)
+ 		double sx = lx - x_offset;
+ 		double sy = ly - y_offset;
+ 
++		/*
++		 * x2: only for a finger on a window. Without a window (the panel,
++		 * a menu) the actions look for one themselves: the one under the
++		 * pointer, which has not moved to the finger yet, so a touch on
++		 * the panel brought a window to the front.
++		 */
+ 		struct view *view = view_from_wlr_surface(touch_point->surface);
+ 		struct mousebind *mousebind;
+ 		wl_list_for_each(mousebind, &rc.mousebinds, link) {
+-			if (mousebind->mouse_event == MOUSE_ACTION_PRESS
++			if (view && mousebind->mouse_event == MOUSE_ACTION_PRESS
+ 					&& mousebind->button == BTN_LEFT
+ 					&& mousebind->context == LAB_NODE_CLIENT) {
+ 				actions_run(view, &mousebind->actions, NULL);

@@ -1,0 +1,172 @@
+diff --git a/src/input/tablet.c b/src/input/tablet.c
+index 43388ec..795e713 100644
+--- a/src/input/tablet.c
++++ b/src/input/tablet.c
+@@ -343,8 +343,10 @@ handle_tablet_tool_proximity(struct wl_listener *listener, void *data)
+ 	}
+ 
+ #if WLR_HAS_LIBINPUT_BACKEND
+-	struct libinput_tablet_tool *libinput_tool =
+-		wlr_libinput_get_tablet_tool_handle(tool->tool_v2->wlr_tool);
++	/* The test pen is none of libinput's */
++	bool from_libinput = wlr_input_device_is_libinput(tablet->wlr_input_device);
++	struct libinput_tablet_tool *libinput_tool = from_libinput
++		? wlr_libinput_get_tablet_tool_handle(tool->tool_v2->wlr_tool) : NULL;
+ 
+ 	/*
+ 	 * Configure tool pressure range using libinput. Note that a runtime change
+@@ -352,7 +354,8 @@ handle_tablet_tool_proximity(struct wl_listener *listener, void *data)
+ 	 * here and second one until it is effectively applied, probably because of
+ 	 * how lininput applies pressure range changes internally.
+ 	 */
+-	if (libinput_tablet_tool_config_pressure_range_is_available(libinput_tool) > 0
++	if (from_libinput
++			&& libinput_tablet_tool_config_pressure_range_is_available(libinput_tool) > 0
+ 			&& rc.tablet_tool.min_pressure >= 0.0
+ 			&& rc.tablet_tool.max_pressure <= 1.0) {
+ 		double min = libinput_tablet_tool_config_pressure_range_get_minimum(libinput_tool);
+diff --git a/src/input/touch.c b/src/input/touch.c
+index 2e7e3c4..9bfc845 100644
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -10,6 +10,9 @@
+ #include <unistd.h>
+ #include <wayland-server-core.h>
+ #include <wayland-util.h>
++#include <wlr/backend.h>
++#include <wlr/interfaces/wlr_tablet_tool.h>
++#include <wlr/interfaces/wlr_touch.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_layer_shell_v1.h>
+ #include <wlr/types/wlr_scene.h>
+@@ -334,8 +337,9 @@ cancel_touch_point(struct seat *seat, struct touch_point *cancelled,
+  *
+  * The sides count only in tablet mode (x2-switchd's state file).
+  */
+-#define X2_CTL "/run/x2-gestures/ctl"
+-#define X2_SWITCH_STATE "/run/x2-switchd/state"
++/* Test build: never the real ones */
++#define X2_CTL (getenv("X2_TEST_CTL") ? getenv("X2_TEST_CTL") : "/nonexistent")
++#define X2_SWITCH_STATE (getenv("X2_TEST_STATE") ? getenv("X2_TEST_STATE") : "/nonexistent")
+ 
+ /* A finger that no program has heard of yet */
+ struct x2_held {
+@@ -1149,6 +1153,110 @@ handle_touch_cancel(struct wl_listener *listener, void *data)
+ 	cancel_touch_point(seat, cancelled, event->time_msec);
+ }
+ 
++/*
++ * Test builds only (labwc/test-touch.patch of x2-linux): a touchscreen for a
++ * hidden desktop, which has none. It does what is written to the pipe named in
++ * X2_TEST_TOUCH, a line for each event: "d ID X Y" a finger lands, "m ID X Y"
++ * moves, "u ID" leaves, "c ID" is cancelled, "f" ends a frame. And a pen: "p 0 X Y"
++ * comes near and touches, "q 0 X Y" lifts and goes away. X and Y from 0 to 1.
++ */
++static const struct wlr_touch_impl test_touch_impl = { .name = "x2-test-touch" };
++static struct wlr_touch test_touch;
++static const struct wlr_tablet_impl test_tablet_impl = { .name = "x2-test-pen" };
++static struct wlr_tablet test_tablet;
++static struct wlr_tablet_tool test_pen = { .type = WLR_TABLET_TOOL_TYPE_PEN };
++
++static void
++test_pen_do(bool down, double x, double y, uint32_t now)
++{
++	struct wlr_tablet_tool_tip_event tip = { .tablet = &test_tablet,
++		.tool = &test_pen, .time_msec = now, .x = x, .y = y, .state = down
++		? WLR_TABLET_TOOL_TIP_DOWN : WLR_TABLET_TOOL_TIP_UP };
++	struct wlr_tablet_tool_proximity_event near = { .tablet = &test_tablet,
++		.tool = &test_pen, .time_msec = now, .x = x, .y = y, .state = down
++		? WLR_TABLET_TOOL_PROXIMITY_IN : WLR_TABLET_TOOL_PROXIMITY_OUT };
++	if (down) {
++		wl_signal_emit_mutable(&test_tablet.events.proximity, &near);
++		wl_signal_emit_mutable(&test_tablet.events.axis,
++			&(struct wlr_tablet_tool_axis_event){ .tablet = &test_tablet,
++			.tool = &test_pen, .time_msec = now, .x = x, .y = y,
++			.updated_axes = WLR_TABLET_TOOL_AXIS_X | WLR_TABLET_TOOL_AXIS_Y });
++	}
++	wl_signal_emit_mutable(&test_tablet.events.tip, &tip);
++	if (!down) {
++		wl_signal_emit_mutable(&test_tablet.events.proximity, &near);
++	}
++}
++
++static int
++test_touch_read(int fd, uint32_t mask, void *data)
++{
++	static char buf[4096];
++	static size_t len;
++	ssize_t got = read(fd, buf + len, sizeof(buf) - 1 - len);
++	if (got <= 0) {
++		return 0;
++	}
++	len += got;
++	buf[len] = '\0';
++	char *line = buf, *end;
++	while ((end = strchr(line, '\n'))) {
++		*end = '\0';
++		char what = 0;
++		int id = 0;
++		double x = 0, y = 0;
++		sscanf(line, "%c %d %lf %lf", &what, &id, &x, &y);
++		uint32_t now = x2_now();
++		if (what == 'd') {
++			wl_signal_emit_mutable(&test_touch.events.down,
++				&(struct wlr_touch_down_event){ .touch = &test_touch,
++				.time_msec = now, .touch_id = id, .x = x, .y = y });
++		} else if (what == 'm') {
++			wl_signal_emit_mutable(&test_touch.events.motion,
++				&(struct wlr_touch_motion_event){ .touch = &test_touch,
++				.time_msec = now, .touch_id = id, .x = x, .y = y });
++		} else if (what == 'u') {
++			wl_signal_emit_mutable(&test_touch.events.up,
++				&(struct wlr_touch_up_event){ .touch = &test_touch,
++				.time_msec = now, .touch_id = id });
++		} else if (what == 'c') {
++			wl_signal_emit_mutable(&test_touch.events.cancel,
++				&(struct wlr_touch_cancel_event){ .touch = &test_touch,
++				.time_msec = now, .touch_id = id });
++		} else if (what == 'p' || what == 'q') {
++			test_pen_do(what == 'p', x, y, now);
++		} else if (what == 'f') {
++			wl_signal_emit_mutable(&test_touch.events.frame, NULL);
++		}
++		line = end + 1;
++	}
++	len = strlen(line);
++	memmove(buf, line, len);
++	return 0;
++}
++
++/* Later than the seat: the manager for tablets and pens is not there yet then */
++static void
++test_touch_start(void *data)
++{
++	const char *path = getenv("X2_TEST_TOUCH");
++	int fd = path ? open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
++	if (fd < 0) {
++		return;
++	}
++	wlr_touch_init(&test_touch, &test_touch_impl, "x2 test touchscreen");
++	test_touch.width_mm = 233;
++	test_touch.height_mm = 155;
++	wl_signal_emit_mutable(&server.backend->events.new_input, &test_touch.base);
++	wlr_tablet_init(&test_tablet, &test_tablet_impl, "x2 test pen");
++	test_tablet.width_mm = 233;
++	test_tablet.height_mm = 155;
++	wl_signal_init(&test_pen.events.destroy);
++	wl_signal_emit_mutable(&server.backend->events.new_input, &test_tablet.base);
++	wl_event_loop_add_fd(server.wl_event_loop, fd, WL_EVENT_READABLE,
++		test_touch_read, NULL);
++}
++
+ void
+ touch_init(struct seat *seat)
+ {
+@@ -1157,6 +1265,7 @@ touch_init(struct seat *seat)
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_cancel);
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_motion);
+ 	CONNECT_SIGNAL(seat->cursor, seat, touch_frame);
++	wl_event_loop_add_idle(server.wl_event_loop, test_touch_start, NULL);
+ }
+ 
+ void

@@ -1,0 +1,356 @@
+diff --git a/include/labwc.h b/include/labwc.h
+index 7468481..96e5bce 100644
+--- a/include/labwc.h
++++ b/include/labwc.h
+@@ -394,6 +394,18 @@ bool x2_top_layer_called(void);
+ /* x2: a word for x2-gestures, on its control pipe */
+ void x2_tell(const char *word);
+ 
++/*
++ * x2: everything outside the launcher and the window switcher is dimmed, and a
++ * press there closes them.
++ */
++#define X2_DIM ((float[4]){ 0, 0, 0, 0.5f })
++
++/* The launcher that this node dims the screen for, or NULL */
++struct wlr_layer_surface_v1 *x2_dim_layer(struct wlr_scene_node *node);
++
++/* The button that is down was not meant: letting it go does nothing */
++void x2_forget_press(void);
++
+ /**
+  * desktop_focus_topmost_view() - focus the topmost view on the current
+  * workspace, skipping views that claim not to want focus (those can
+diff --git a/include/layers.h b/include/layers.h
+index 8aaf23d..5183604 100644
+--- a/include/layers.h
++++ b/include/layers.h
+@@ -17,6 +17,9 @@ struct lab_layer_surface {
+ 	/* true only inside handle_unmap() */
+ 	bool being_unmapped;
+ 
++	/* x2: dims the screen around the launcher; NULL for all others */
++	struct wlr_scene_tree *dim;
++
+ 	struct wl_listener map;
+ 	struct wl_listener unmap;
+ 	struct wl_listener surface_commit;
+diff --git a/src/cycle/cycle.c b/src/cycle/cycle.c
+index c687ff4..a0dab51 100644
+--- a/src/cycle/cycle.c
++++ b/src/cycle/cycle.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #include "cycle.h"
+ #include <assert.h>
++#include <wlr/types/wlr_output_layout.h>
+ #include <wlr/types/wlr_scene.h>
+ #include <wlr/util/box.h>
+ #include <wlr/util/log.h>
+@@ -392,6 +393,25 @@ cycle_immediate(enum lab_cycle_dir direction, struct cycle_filter filter)
+ 	cursor_update_focus();
+ }
+ 
++/*
++ * x2: the rest of the screen is dimmed, below the switcher's window. It also
++ * keeps a press there from the program that it would have gone to
++ * (cursor_process_button_release() then closes the switcher).
++ */
++static void
++x2_dim_around(struct cycle_osd_output *osd_output)
++{
++	struct wlr_box box;
++	wlr_output_layout_get_box(server.output_layout,
++		osd_output->output->wlr_output, &box);
++	struct wlr_scene_tree *tree = osd_output->tree;
++	struct wlr_scene_rect *dim =
++		lab_wlr_scene_rect_create(tree, box.width, box.height, X2_DIM);
++	wlr_scene_node_set_position(&dim->node, box.x - tree->node.x,
++		box.y - tree->node.y);
++	wlr_scene_node_lower_to_bottom(&dim->node);
++}
++
+ /* Return false on failure */
+ static bool
+ init_cycle(struct cycle_filter filter)
+@@ -441,6 +461,7 @@ init_cycle(struct cycle_filter filter)
+ 			wl_list_init(&osd_output->items);
+ 
+ 			get_osd_impl()->init(osd_output);
++			x2_dim_around(osd_output);
+ 
+ 			osd_output->tree_destroy.notify = handle_osd_tree_destroy;
+ 			wl_signal_add(&osd_output->tree->node.events.destroy,
+diff --git a/src/desktop.c b/src/desktop.c
+index d2e6b7c..a4434db 100644
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -444,6 +444,10 @@ get_cursor_context(void)
+ 		return ret;
+ 	}
+ 	ret.node = node;
++	/* x2: the dark around the launcher is part of nothing */
++	if (x2_dim_layer(node)) {
++		return ret;
++	}
+ 	ret.surface = lab_wlr_surface_from_node(node);
+ 
+ 	avoid_edge_rounding_issues(&ret);
+diff --git a/src/input/cursor.c b/src/input/cursor.c
+index 5a169bd..f99a53a 100644
+--- a/src/input/cursor.c
++++ b/src/input/cursor.c
+@@ -1168,11 +1168,57 @@ get_root_layer(struct wlr_surface *wlr_surface)
+ 
+ static uint32_t press_msec;
+ 
++/*
++ * x2: a click or tap outside the window switcher or the launcher closes it, and
++ * nothing else hears of it. It has to begin there too: a button that was already
++ * down when they opened means something else.
++ */
++static enum { X2_PRESS_ELSEWHERE = 0, X2_PRESS_SWITCHER, X2_PRESS_DIM } x2_press;
++
++void
++x2_forget_press(void)
++{
++	x2_press = X2_PRESS_ELSEWHERE;
++}
++
++/* The switcher is ours to end; x2-gestures may be holding Alt down for it */
++static void
++x2_release_in_switcher(struct cursor_context *ctx)
++{
++	if (x2_press != X2_PRESS_SWITCHER) {
++		return;
++	}
++	x2_press = X2_PRESS_ELSEWHERE;
++	if (ctx->type == LAB_NODE_CYCLE_OSD_ITEM) {
++		cycle_on_cursor_release(ctx->node);
++	} else {
++		cycle_finish(/*switch_focus*/ false);
++	}
++	/* Not from a hidden test desktop, which has no touchscreen */
++	struct input *input;
++	wl_list_for_each(input, &server.seat.inputs, link) {
++		if (input->wlr_input_device->type == WLR_INPUT_DEVICE_TOUCH) {
++			x2_tell("switcher-closed");
++			break;
++		}
++	}
++}
++
+ bool
+ cursor_process_button_press(struct seat *seat, uint32_t button, uint32_t time_msec)
+ {
+ 	struct cursor_context ctx = get_cursor_context();
+ 
++	x2_press = X2_PRESS_ELSEWHERE;
++	if (server.input_mode == LAB_INPUT_STATE_CYCLE) {
++		x2_press = X2_PRESS_SWITCHER;
++	} else if (server.input_mode == LAB_INPUT_STATE_PASSTHROUGH
++			&& x2_dim_layer(ctx.node)) {
++		x2_press = X2_PRESS_DIM;
++		lab_set_add(&seat->bound_buttons, button);
++		return false;
++	}
++
+ 	/* Used on next button release to check if it can close menu or select menu item */
+ 	press_msec = time_msec;
+ 
+@@ -1263,8 +1309,15 @@ cursor_process_button_release(struct seat *seat, uint32_t button,
+ 		return notify;
+ 	}
+ 	if (server.input_mode == LAB_INPUT_STATE_CYCLE) {
+-		if (ctx.type == LAB_NODE_CYCLE_OSD_ITEM) {
+-			cycle_on_cursor_release(ctx.node);
++		x2_release_in_switcher(&ctx);
++		return notify;
++	}
++	if (x2_press == X2_PRESS_DIM) {
++		x2_press = X2_PRESS_ELSEWHERE;
++		struct wlr_layer_surface_v1 *launcher = x2_dim_layer(ctx.node);
++		if (launcher) {
++			/* It is told that it was closed, and ends */
++			wlr_layer_surface_v1_destroy(launcher);
+ 		}
+ 		return notify;
+ 	}
+diff --git a/src/input/touch.c b/src/input/touch.c
+index f1c9649..050620f 100644
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -263,6 +263,7 @@ cancel_touch_point(struct seat *seat, struct touch_point *cancelled,
+ 				mousebind->pressed_in_context = false;
+ 			}
+ 		}
++		x2_forget_press();
+ 		cursor_emulate_button(seat, BTN_LEFT,
+ 			WL_POINTER_BUTTON_STATE_RELEASED, time_msec);
+ 		ssd_update_hovered_button(NULL);
+@@ -339,7 +340,8 @@ static struct {
+  * number. Without it (the packaged labwc, after an upgrade) x2-gestures
+  * recognises the swipe up from the bottom edge itself, as it did before.
+  * Made at the first touch, so that a hidden test desktop, which has no
+- * touchscreen, leaves none.
++ * touchscreen, leaves none. The word after the number says that this labwc also
++ * closes the launcher at a tap outside, which x2-gestures then leaves to it.
+  */
+ static void
+ x2_leave_mark(void)
+@@ -360,7 +362,7 @@ x2_leave_mark(void)
+ 		zfree(x2.mark);
+ 		return;
+ 	}
+-	fprintf(file, "%ld\n", (long)getpid());
++	fprintf(file, "%ld closes-launcher\n", (long)getpid());
+ 	fclose(file);
+ }
+ 
+diff --git a/src/layers.c b/src/layers.c
+index 12de363..c2f2d60 100644
+--- a/src/layers.c
++++ b/src/layers.c
+@@ -10,6 +10,7 @@
+ #include <assert.h>
+ #include <stdbool.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <strings.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_fractional_scale_v1.h>
+@@ -19,6 +20,7 @@
+ #include <wlr/util/log.h>
+ #include "common/macros.h"
+ #include "common/mem.h"
++#include "common/scene-helpers.h"
+ #include "config/rcxml.h"
+ #include "labwc.h"
+ #include "node.h"
+@@ -62,6 +64,117 @@ arrange_one_layer(const struct wlr_box *full_area, struct wlr_box *usable_area,
+ 	}
+ }
+ 
++/*
++ * x2: the launcher (fuzzel; it calls its surface "launcher") cannot dim the rest
++ * of the screen, nor see a tap there. So its scene tree gets four dark
++ * rectangles, below its picture: around the on-screen keyboard, which types into
++ * the launcher and stays as it is, or, without one, a single one that covers the
++ * screen. They go with the launcher. A press on them closes it:
++ * cursor_process_button_release().
++ */
++static bool
++x2_is_showing(struct lab_layer_surface *layer, const char *name)
++{
++	struct wlr_layer_surface_v1 *surface = layer->layer_surface;
++	return surface->surface->mapped && !layer->being_unmapped
++		&& surface->namespace && !strcmp(surface->namespace, name);
++}
++
++/* Where the on-screen keyboard is on this screen; empty if it is not showing */
++static struct wlr_box
++x2_keyboard_box(struct output *output)
++{
++	for (int i = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
++			i <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; i++) {
++		struct wlr_scene_node *node;
++		wl_list_for_each(node, &output->layer_tree[i]->children, link) {
++			struct lab_layer_surface *layer =
++				node_layer_surface_from_node(node);
++			if (x2_is_showing(layer, "osk")) {
++				return (struct wlr_box){
++					.x = node->x,
++					.y = node->y,
++					.width = layer->layer_surface->surface->current.width,
++					.height = layer->layer_surface->surface->current.height,
++				};
++			}
++		}
++	}
++	return (struct wlr_box){ 0 };
++}
++
++static void
++x2_dim_one(struct lab_layer_surface *layer, const struct wlr_box *full,
++		const struct wlr_box *hole)
++{
++	if (!x2_is_showing(layer, "launcher")) {
++		if (layer->dim) {
++			wlr_scene_node_set_enabled(&layer->dim->node, false);
++		}
++		return;
++	}
++	struct wlr_scene_tree *tree = layer->scene_layer_surface->tree;
++	if (!layer->dim) {
++		layer->dim = lab_wlr_scene_tree_create(tree);
++		for (int i = 0; i < 4; i++) {
++			lab_wlr_scene_rect_create(layer->dim, 0, 0, X2_DIM);
++		}
++		wlr_scene_node_lower_to_bottom(&layer->dim->node);
++	}
++	wlr_scene_node_set_enabled(&layer->dim->node, true);
++	/* The launcher's tree stands where the launcher does */
++	wlr_scene_node_set_position(&layer->dim->node, -tree->node.x, -tree->node.y);
++
++	struct wlr_box cut;
++	if (!wlr_box_intersection(&cut, full, hole)) {
++		cut = (struct wlr_box){ .y = full->height };
++	}
++	int below = cut.y + cut.height, beside = cut.x + cut.width;
++	const struct wlr_box parts[4] = {
++		{ 0, 0, full->width, cut.y },
++		{ 0, below, full->width, full->height - below },
++		{ 0, cut.y, cut.x, cut.height },
++		{ beside, cut.y, full->width - beside, cut.height },
++	};
++	int i = 0;
++	struct wlr_scene_node *node;
++	wl_list_for_each(node, &layer->dim->children, link) {
++		wlr_scene_node_set_position(node, parts[i].x, parts[i].y);
++		wlr_scene_rect_set_size(wlr_scene_rect_from_node(node),
++			parts[i].width, parts[i].height);
++		i++;
++	}
++}
++
++static void
++x2_dim_arrange(struct output *output, const struct wlr_box *full)
++{
++	struct wlr_box keyboard = x2_keyboard_box(output);
++	for (int i = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
++			i <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; i++) {
++		struct wlr_scene_node *node;
++		wl_list_for_each(node, &output->layer_tree[i]->children, link) {
++			x2_dim_one(node_layer_surface_from_node(node), full,
++				&keyboard);
++		}
++	}
++}
++
++struct wlr_layer_surface_v1 *
++x2_dim_layer(struct wlr_scene_node *node)
++{
++	if (!node || node->type != WLR_SCENE_NODE_RECT || !node->parent
++			|| !node->parent->node.parent) {
++		return NULL;
++	}
++	struct node_descriptor *desc = node->parent->node.parent->node.data;
++	if (!desc || desc->type != LAB_NODE_LAYER_SURFACE) {
++		return NULL;
++	}
++	struct lab_layer_surface *layer = desc->data;
++	return layer->dim == node->parent ? layer->layer_surface : NULL;
++}
++
+ /*
+  * To ensure outputs/views are left in a consistent state, this
+  * function should be called ONLY from output_update_usable_area()
+@@ -114,6 +227,8 @@ layers_arrange(struct output *output)
+ 			scene_output->y);
+ 	}
+ 
++	x2_dim_arrange(output, &full_area);
++
+ 	output->usable_area = usable_area;
+ }
+ 

@@ -9,6 +9,8 @@ labwc|0.20.3|dragging Software and Tablet settings by their title bar with a fin
 labwc|0.20.3|the pointer over screen sharing on a turned screen|turn the screen and move the pointer from the other computer|
 labwc|0.20.3|night light|switch it on|
 labwc|0.20.3|swipes in from the sides, and the panel over a fullscreen window|without the keyboard cover, make Firefox fullscreen and swipe up a short way|
+labwc|0.20.3|four fingers on the screen, and the dark around the launcher and the window switcher|pinch four fingers together over a window|
+labwc|0.20.3|the menu of a task in the panel by long press|with two programs open, long press one task after the other, also with the on-screen keyboard up|
 wlroots0.20|0.20.2|night light and the touch fixes|the same as for labwc|
 lxqt-panel|2.4.0|the panel's fixes (menus in a group's list, the panel brought back by finger)|right-click a window in a group's list|/usr/local/bin/lxqt-panel
 libdbusmenu-lxqt|0.4.0|nothing at once, our panel has its own copy|see "Library newer than 0.4.0" in PLAN.md|

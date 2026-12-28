@@ -1,0 +1,641 @@
+diff --git a/include/labwc.h b/include/labwc.h
+index 773321c..7468481 100644
+--- a/include/labwc.h
++++ b/include/labwc.h
+@@ -391,6 +391,9 @@ void x2_top_layer_call(void);
+ void x2_top_layer_leave(void);
+ bool x2_top_layer_called(void);
+ 
++/* x2: a word for x2-gestures, on its control pipe */
++void x2_tell(const char *word);
++
+ /**
+  * desktop_focus_topmost_view() - focus the topmost view on the current
+  * workspace, skipping views that claim not to want focus (those can
+diff --git a/src/input/touch.c b/src/input/touch.c
+index 28e8c50..f1c9649 100644
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -30,6 +30,7 @@
+ #include "ssd.h"
+ #include "view.h"
+ #include "x2-edge.h"
++#include "x2-hand.h"
+ 
+ /* Holds layout -> surface offsets to report motion events in relative coords */
+ struct touch_point {
+@@ -158,14 +159,6 @@ touch_motion(struct seat *seat, struct wlr_touch_motion_event *event)
+ 	}
+ }
+ 
+-static void
+-handle_touch_frame(struct wl_listener *listener, void *data)
+-{
+-	struct seat *seat = wl_container_of(listener, seat, touch_frame);
+-
+-	wlr_seat_touch_notify_frame(seat->wlr_seat);
+-}
+-
+ static void
+ touch_down(struct seat *seat, struct wlr_touch_down_event *event)
+ {
+@@ -237,6 +230,75 @@ touch_down(struct seat *seat, struct wlr_touch_down_event *event)
+ 	}
+ }
+ 
++/*
++ * x2: takes a finger that programs or labwc's own parts have seen away from
++ * them, not as a click: it was not meant for them.
++ */
++static void
++cancel_touch_point(struct seat *seat, struct touch_point *cancelled,
++		uint32_t time_msec)
++{
++	struct touch_point *touch_point, *tmp;
++	if (cancelled->interactive) {
++		/* x2: it carried a move or resize; end that where it is */
++		if (server.grabbed_view
++				&& (server.input_mode == LAB_INPUT_STATE_MOVE
++				|| server.input_mode == LAB_INPUT_STATE_RESIZE)) {
++			interactive_cancel(server.grabbed_view);
++		}
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++
++	if (!cancelled->surface) {
++		/*
++		 * The touch was a pointer press on labwc's own parts. Let the
++		 * button go (which also ends a move or resize), but not as a
++		 * click: the touch was not meant.
++		 */
++		struct mousebind *mousebind;
++		wl_list_for_each(mousebind, &rc.mousebinds, link) {
++			if (mousebind->button == BTN_LEFT) {
++				mousebind->pressed_in_context = false;
++			}
++		}
++		cursor_emulate_button(seat, BTN_LEFT,
++			WL_POINTER_BUTTON_STATE_RELEASED, time_msec);
++		ssd_update_hovered_button(NULL);
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++
++	/*
++	 * The touch went to a client. wl_touch.cancel ends all touches of that
++	 * client at once, and wlroots drops all of its points, so drop ours
++	 * for that client too.
++	 */
++	struct wlr_touch_point *wlr_point =
++		wlr_seat_touch_get_point(seat->wlr_seat, cancelled->touch_id);
++	struct wlr_seat_client *client = wlr_point ? wlr_point->client : NULL;
++	if (!client) {
++		wl_list_remove(&cancelled->link);
++		zfree(cancelled);
++		return;
++	}
++	wl_list_for_each_safe(touch_point, tmp, &seat->touch_points, link) {
++		if (!touch_point->surface) {
++			continue;
++		}
++		wlr_point = wlr_seat_touch_get_point(seat->wlr_seat,
++			touch_point->touch_id);
++		if (touch_point == cancelled
++				|| (wlr_point && wlr_point->client == client)) {
++			wl_list_remove(&touch_point->link);
++			zfree(touch_point);
++		}
++	}
++	wlr_seat_touch_notify_cancel(seat->wlr_seat, client);
++}
++
+ /*
+  * x2: swipes from the edges of the touchscreen. libinput knows no gestures on
+  * a touchscreen and labwc 0.20.3 passes every finger on to the program under
+@@ -255,11 +317,16 @@ touch_down(struct seat *seat, struct wlr_touch_down_event *event)
+ #define X2_CTL "/run/x2-gestures/ctl"
+ #define X2_SWITCH_STATE "/run/x2-switchd/state"
+ 
+-static struct {
+-	enum { X2_FREE = 0, X2_HELD, X2_TAKEN } state;
+-	struct wlr_touch_down_event down;	/* the finger, as it came */
++/* A finger that no program has heard of yet */
++struct x2_held {
++	struct wlr_touch_down_event down;	/* as it came */
+ 	double x, y;	/* where it is now, from 0..1 */
+ 	uint32_t time;
++};
++
++static struct {
++	enum { X2_FREE = 0, X2_HELD, X2_TAKEN } state;
++	struct x2_held held;
+ 	double width, height;	/* the screen as it is turned, in mm */
+ 	struct x2_edge edge;
+ 	struct wl_event_source *timer;
+@@ -315,7 +382,7 @@ x2_tablet_mode(void)
+ 	return tablet;
+ }
+ 
+-static void
++void
+ x2_tell(const char *word)
+ {
+ 	/* Never wait here: the whole desktop would. */
+@@ -354,6 +421,21 @@ x2_is_keyboard(struct wlr_surface *surface)
+ 	return layer && layer->namespace && !strcmp(layer->namespace, "osk");
+ }
+ 
++static struct x2_held
++x2_held_from(struct wlr_touch_down_event *event)
++{
++	return (struct x2_held){ .down = *event, .x = event->x, .y = event->y,
++		.time = event->time_msec };
++}
++
++static void
++x2_held_move(struct x2_held *held, struct wlr_touch_motion_event *event)
++{
++	held->x = event->x;
++	held->y = event->y;
++	held->time = event->time_msec;
++}
++
+ /* The size of the screen in mm, as it is turned */
+ static void
+ x2_measure(struct seat *seat, struct wlr_touch *touch)
+@@ -410,12 +492,11 @@ x2_deliver(struct seat *seat, struct wlr_touch_down_event *event)
+ 	touch_down(seat, event);
+ }
+ 
+-/* Not a swipe: the program gets what it has missed so far. */
++/* A finger that was held back: the program gets what it has missed so far. */
+ static void
+-x2_let_go(struct seat *seat)
++x2_catch_up(struct seat *seat, struct x2_held *held)
+ {
+-	struct wlr_touch_down_event down = x2.down;
+-	x2_free();
++	struct wlr_touch_down_event down = held->down;
+ 
+ 	/* The touchscreen can have gone away meanwhile (suspend) */
+ 	bool here = false;
+@@ -435,24 +516,33 @@ x2_let_go(struct seat *seat)
+ 	 */
+ 	x2_deliver(seat, &down);
+ 	wlr_seat_touch_notify_frame(seat->wlr_seat);
+-	if (x2.x != down.x || x2.y != down.y) {
++	if (held->x != down.x || held->y != down.y) {
+ 		struct wlr_touch_motion_event motion = {
+ 			.touch = down.touch,
+-			.time_msec = x2.time,
++			.time_msec = held->time,
+ 			.touch_id = down.touch_id,
+-			.x = x2.x,
+-			.y = x2.y,
++			.x = held->x,
++			.y = held->y,
+ 		};
+ 		touch_motion(seat, &motion);
+ 		wlr_seat_touch_notify_frame(seat->wlr_seat);
+ 	}
+ }
+ 
++/* Not a swipe */
++static void
++x2_let_go(struct seat *seat)
++{
++	struct x2_held held = x2.held;
++	x2_free();
++	x2_catch_up(seat, &held);
++}
++
+ static void
+ x2_judge(struct seat *seat, uint32_t now)
+ {
+-	int verdict = x2_edge_judge(&x2.edge, x2.x * x2.width,
+-		x2.y * x2.height, now);
++	int verdict = x2_edge_judge(&x2.edge, x2.held.x * x2.width,
++		x2.held.y * x2.height, now);
+ 	if (verdict == X2_EDGE_WAIT) {
+ 		return;
+ 	}
+@@ -523,10 +613,7 @@ x2_hold(struct seat *seat, struct wlr_touch_down_event *event)
+ 		}
+ 	}
+ 	x2.state = X2_HELD;
+-	x2.down = *event;
+-	x2.x = event->x;
+-	x2.y = event->y;
+-	x2.time = event->time_msec;
++	x2.held = x2_held_from(event);
+ 	x2.edge = x2_edge_begin(edges, x, y, event->time_msec);
+ 	wl_event_source_timer_update(x2.timer, X2_EDGE_REST_MS);
+ 	return true;
+@@ -535,7 +622,250 @@ x2_hold(struct seat *seat, struct wlr_touch_down_event *event)
+ static bool
+ x2_has(int32_t touch_id)
+ {
+-	return x2.state != X2_FREE && x2.down.touch_id == touch_id;
++	return x2.state != X2_FREE && x2.held.down.touch_id == touch_id;
++}
++
++/*
++ * x2: four fingers on the screen (include/x2-hand.h): pinched together or all one
++ * way. From the fourth on, all of them are ours until the last one has left, and
++ * x2-gestures is told "fingers-together", "fingers-left", "fingers-right",
++ * "fingers-up" or "fingers-down".
++ *
++ * They do not land at once. The first ones on a window are held back for a
++ * moment (X2_LAND_ONE_MS, X2_LAND_MORE_MS), so that the program sees nothing of
++ * a hand that is still landing. Should it take longer, the program has its touch
++ * cancelled. On the on-screen keyboard, the panel and labwc's own parts nothing
++ * waits.
++ */
++static struct {
++	struct x2_hand hand;	/* every finger on the screen */
++	bool ours;
++	bool told;
++	uint32_t last;	/* when a finger was last heard of */
++	struct x2_held landing[X2_HAND_FINGERS - 1];
++	int landed;
++	struct wl_event_source *timer;
++} x2_four;
++
++/* No hand after all, or not yet: the program gets the fingers that landed. */
++static void
++x2_landed(struct seat *seat)
++{
++	struct x2_held landing[X2_HAND_FINGERS - 1];
++	int count = x2_four.landed;
++	for (int i = 0; i < count; i++) {
++		landing[i] = x2_four.landing[i];
++	}
++	x2_four.landed = 0;
++	if (x2_four.timer) {
++		wl_event_source_timer_update(x2_four.timer, 0);
++	}
++	for (int i = 0; i < count; i++) {
++		x2_catch_up(seat, &landing[i]);
++	}
++}
++
++static int
++x2_handle_land_timer(void *data)
++{
++	x2_landed(data);
++	return 0;
++}
++
++static struct x2_held *
++x2_landing(int32_t touch_id)
++{
++	for (int i = 0; i < x2_four.landed; i++) {
++		if (x2_four.landing[i].down.touch_id == touch_id) {
++			return &x2_four.landing[i];
++		}
++	}
++	return NULL;
++}
++
++static bool
++x2_land_timer(struct seat *seat, int ms)
++{
++	if (!x2_four.timer) {
++		x2_four.timer = wl_event_loop_add_timer(server.wl_event_loop,
++			x2_handle_land_timer, seat);
++	}
++	if (!x2_four.timer) {
++		return false;	/* without it the finger would never get through */
++	}
++	wl_event_source_timer_update(x2_four.timer, ms);
++	return true;
++}
++
++/* May a gesture of four fingers begin now? */
++static bool
++x2_four_may(struct seat *seat)
++{
++	return x2.state != X2_TAKEN && !seat->drag.active
++		&& !server.session_lock_manager->locked
++		&& (server.input_mode == LAB_INPUT_STATE_PASSTHROUGH
++		|| server.input_mode == LAB_INPUT_STATE_CYCLE)
++		&& access(X2_CTL, W_OK) == 0;
++}
++
++static void
++x2_four_begin(struct seat *seat, uint32_t time)
++{
++	x2_four.ours = true;
++	x2_four.told = false;
++	x2_four.landed = 0;
++	if (x2_four.timer) {
++		wl_event_source_timer_update(x2_four.timer, 0);
++	}
++	if (x2.state == X2_HELD) {
++		x2_free();
++	}
++	while (!wl_list_empty(&seat->touch_points)) {
++		struct touch_point *point =
++			wl_container_of(seat->touch_points.next, point, link);
++		cancel_touch_point(seat, point, time);
++	}
++}
++
++static void
++x2_four_note(struct seat *seat, struct wlr_touch_down_event *event)
++{
++	uint32_t now = event->time_msec;
++	/*
++	 * Fingers whose end nobody told us of (it has not been seen to happen)
++	 * must not keep the screen from working.
++	 */
++	if (x2_four.ours && now - x2_four.last > 3000) {
++		x2_four.ours = false;
++	}
++	if (!x2_four.ours && !x2_four.landed && x2.state == X2_FREE
++			&& wl_list_empty(&seat->touch_points)) {
++		x2_four.hand.count = 0;
++	}
++	x2_four.last = now;
++	x2_measure(seat, event->touch);
++	x2_hand_land(&x2_four.hand, event->touch_id, event->x * x2.width,
++		event->y * x2.height, x2_is_keyboard(x2_surface_at(seat,
++			event->touch, event->x, event->y)), now);
++}
++
++/* True if the finger is ours, or waits for others to land */
++static bool
++x2_four_down(struct seat *seat, struct wlr_touch_down_event *event)
++{
++	uint32_t now = event->time_msec;
++	if (x2_hand_is_full(&x2_four.hand) && x2_four_may(seat)) {
++		x2_four_begin(seat, now);
++		return true;
++	}
++
++	int wait = X2_LAND_ONE_MS;
++	if (x2.state == X2_HELD) {
++		/* A finger at an edge, and a second one: a hand, or no swipe */
++		x2_four.landing[x2_four.landed++] = x2.held;
++		x2_free();
++	}
++	if (x2_four.landed) {
++		wait = X2_LAND_MORE_MS
++			- (int)(now - x2_four.landing[0].down.time_msec);
++		if (wait <= 0 || x2_four.landed == X2_HAND_FINGERS - 1) {
++			x2_landed(seat);
++			return false;
++		}
++	} else {
++		/* The first finger waits only on a window */
++		struct wlr_surface *surface =
++			x2_surface_at(seat, event->touch, event->x, event->y);
++		if (x2.state != X2_FREE || !wl_list_empty(&seat->touch_points)
++				|| server.input_mode != LAB_INPUT_STATE_PASSTHROUGH
++				|| !surface || !view_from_wlr_surface(surface)
++				|| !x2_four_may(seat)) {
++			return false;
++		}
++	}
++	if (!x2_land_timer(seat, wait)) {
++		x2_landed(seat);
++		return false;
++	}
++	x2_four.landing[x2_four.landed++] = x2_held_from(event);
++	return true;
++}
++
++/* True if the finger is ours, or was one that had not landed yet */
++static bool
++x2_four_motion(struct seat *seat, struct wlr_touch_motion_event *event)
++{
++	double x = event->x * x2.width, y = event->y * x2.height;
++	x2_hand_move(&x2_four.hand, event->touch_id, x, y);
++	x2_four.last = event->time_msec;
++	if (x2_four.ours) {
++		return true;	/* judged when all have moved: x2_four_frame() */
++	}
++	struct x2_held *held = x2_landing(event->touch_id);
++	if (!held) {
++		return false;
++	}
++	x2_held_move(held, event);
++	if (x2_four.landed == 1 && hypot(x - held->down.x * x2.width,
++			y - held->down.y * x2.height) > X2_LAND_MOVE_MM) {
++		x2_landed(seat);
++	}
++	return true;
++}
++
++/*
++ * All fingers have said where they are now. Not sooner: while one has moved and
++ * the others have not yet, a swipe looks like a pinch.
++ */
++static void
++x2_four_frame(void)
++{
++	if (x2_four.told) {
++		return;
++	}
++	int what = x2_hand_judge(&x2_four.hand, x2_four.last);
++	x2_four.told = what != X2_HAND_WAIT;
++	if (what == X2_HAND_TOGETHER) {
++		x2_tell("fingers-together");
++	} else if (what == X2_HAND_LEFT) {
++		x2_tell("fingers-left");
++	} else if (what == X2_HAND_RIGHT) {
++		x2_tell("fingers-right");
++	} else if (what == X2_HAND_UP) {
++		x2_tell("fingers-up");
++	} else if (what == X2_HAND_DOWN) {
++		x2_tell("fingers-down");
++	}
++}
++
++/* True if the finger was ours */
++static bool
++x2_four_up(int32_t touch_id, uint32_t time)
++{
++	x2_hand_lift(&x2_four.hand, touch_id);
++	x2_four.last = time;
++	if (!x2_four.ours) {
++		return false;
++	}
++	if (x2_four.hand.count < X2_HAND_FINGERS) {
++		x2_four.told = true;
++	}
++	if (!x2_four.hand.count) {
++		x2_four.ours = false;
++	}
++	return true;
++}
++
++static void
++handle_touch_frame(struct wl_listener *listener, void *data)
++{
++	struct seat *seat = wl_container_of(listener, seat, touch_frame);
++
++	if (x2_four.ours) {
++		x2_four_frame();
++		return;
++	}
++	wlr_seat_touch_notify_frame(seat->wlr_seat);
+ }
+ 
+ static void
+@@ -545,10 +875,10 @@ handle_touch_down(struct wl_listener *listener, void *data)
+ 	struct wlr_touch_down_event *event = data;
+ 
+ 	x2_leave_mark();
+-	if (x2.state == X2_HELD) {
+-		/* A second finger: no swipe */
+-		x2_let_go(seat);
+-	} else if (x2.state == X2_FREE && x2_hold(seat, event)) {
++	x2_four_note(seat, event);
++	bool alone = x2.state == X2_FREE && !x2_four.landed;
++	if (x2_four.ours || (alone && x2_hold(seat, event))
++			|| x2_four_down(seat, event)) {
+ 		idle_manager_notify_activity(seat->wlr_seat);
+ 		return;
+ 	}
+@@ -561,15 +891,17 @@ handle_touch_motion(struct wl_listener *listener, void *data)
+ 	struct seat *seat = wl_container_of(listener, seat, touch_motion);
+ 	struct wlr_touch_motion_event *event = data;
+ 
++	if (x2_four_motion(seat, event)) {
++		idle_manager_notify_activity(seat->wlr_seat);
++		return;
++	}
+ 	if (!x2_has(event->touch_id)) {
+ 		touch_motion(seat, event);
+ 		return;
+ 	}
+ 	idle_manager_notify_activity(seat->wlr_seat);
+ 	if (x2.state == X2_HELD) {
+-		x2.x = event->x;
+-		x2.y = event->y;
+-		x2.time = event->time_msec;
++		x2_held_move(&x2.held, event);
+ 		x2_judge(seat, event->time_msec);
+ 	}
+ }
+@@ -582,6 +914,13 @@ handle_touch_up(struct wl_listener *listener, void *data)
+ 
+ 	idle_manager_notify_activity(seat->wlr_seat);
+ 
++	if (x2_four_up(event->touch_id, event->time_msec)) {
++		return;
++	}
++	if (x2_landing(event->touch_id)) {
++		/* A tap: down now, and up below */
++		x2_landed(seat);
++	}
+ 	if (x2_has(event->touch_id)) {
+ 		if (x2.state == X2_TAKEN) {
+ 			x2_free();
+@@ -635,6 +974,15 @@ handle_touch_cancel(struct wl_listener *listener, void *data)
+ 	struct seat *seat = wl_container_of(listener, seat, touch_cancel);
+ 	struct wlr_touch_cancel_event *event = data;
+ 
++	if (x2_four_up(event->touch_id, event->time_msec)) {
++		return;
++	}
++	struct x2_held *held = x2_landing(event->touch_id);
++	if (held) {
++		/* No program knows of it. The others go on landing. */
++		*held = x2_four.landing[--x2_four.landed];
++		return;
++	}
+ 	if (x2_has(event->touch_id)) {
+ 		/* Held back or taken: no program knows of it */
+ 		x2_free();
+@@ -642,7 +990,7 @@ handle_touch_cancel(struct wl_listener *listener, void *data)
+ 	}
+ 
+ 	struct touch_point *cancelled = NULL;
+-	struct touch_point *touch_point, *tmp;
++	struct touch_point *touch_point;
+ 	wl_list_for_each(touch_point, &seat->touch_points, link) {
+ 		if (touch_point->touch_id == event->touch_id) {
+ 			cancelled = touch_point;
+@@ -653,64 +1001,7 @@ handle_touch_cancel(struct wl_listener *listener, void *data)
+ 		return;
+ 	}
+ 
+-	if (cancelled->interactive) {
+-		/* x2: it carried a move or resize; end that where it is */
+-		if (server.grabbed_view
+-				&& (server.input_mode == LAB_INPUT_STATE_MOVE
+-				|| server.input_mode == LAB_INPUT_STATE_RESIZE)) {
+-			interactive_cancel(server.grabbed_view);
+-		}
+-		wl_list_remove(&cancelled->link);
+-		zfree(cancelled);
+-		return;
+-	}
+-
+-	if (!cancelled->surface) {
+-		/*
+-		 * The touch was a pointer press on labwc's own parts. Let the
+-		 * button go (which also ends a move or resize), but not as a
+-		 * click: the touch was not meant.
+-		 */
+-		struct mousebind *mousebind;
+-		wl_list_for_each(mousebind, &rc.mousebinds, link) {
+-			if (mousebind->button == BTN_LEFT) {
+-				mousebind->pressed_in_context = false;
+-			}
+-		}
+-		cursor_emulate_button(seat, BTN_LEFT,
+-			WL_POINTER_BUTTON_STATE_RELEASED, event->time_msec);
+-		ssd_update_hovered_button(NULL);
+-		wl_list_remove(&cancelled->link);
+-		zfree(cancelled);
+-		return;
+-	}
+-
+-	/*
+-	 * The touch went to a client. wl_touch.cancel ends all touches of that
+-	 * client at once, and wlroots drops all of its points, so drop ours
+-	 * for that client too.
+-	 */
+-	struct wlr_touch_point *wlr_point =
+-		wlr_seat_touch_get_point(seat->wlr_seat, event->touch_id);
+-	struct wlr_seat_client *client = wlr_point ? wlr_point->client : NULL;
+-	if (!client) {
+-		wl_list_remove(&cancelled->link);
+-		zfree(cancelled);
+-		return;
+-	}
+-	wl_list_for_each_safe(touch_point, tmp, &seat->touch_points, link) {
+-		if (!touch_point->surface) {
+-			continue;
+-		}
+-		wlr_point = wlr_seat_touch_get_point(seat->wlr_seat,
+-			touch_point->touch_id);
+-		if (touch_point == cancelled
+-				|| (wlr_point && wlr_point->client == client)) {
+-			wl_list_remove(&touch_point->link);
+-			zfree(touch_point);
+-		}
+-	}
+-	wlr_seat_touch_notify_cancel(seat->wlr_seat, client);
++	cancel_touch_point(seat, cancelled, event->time_msec);
+ }
+ 
+ void
+@@ -733,6 +1024,11 @@ touch_finish(struct seat *seat)
+ 	wl_list_remove(&seat->touch_frame.link);
+ 
+ 	x2.state = X2_FREE;
++	x2_four.landed = 0;
++	if (x2_four.timer) {
++		wl_event_source_remove(x2_four.timer);
++		x2_four.timer = NULL;
++	}
+ 	if (x2.timer) {
+ 		wl_event_source_remove(x2.timer);
+ 		x2.timer = NULL;
