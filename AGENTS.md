@@ -59,6 +59,9 @@ commands run, output that mattered, decisions made.
   - the owner's own devices by brand or model, unless it matters technically
     ("a Bluetooth mouse");
   - quotes of the owner, except a decision in a few words;
+  - routine snapshots and refreshes of the rescue card: their record is
+    `snapshots/record.md`, outside the repository. What one shows that matters
+    to others (a fault, a changed script) stays in the log;
   - the owner's other machines and accounts, and how this repository is kept
     private or published: the rules and files that result are the record
     (explaining why something was removed can give away what it hides).

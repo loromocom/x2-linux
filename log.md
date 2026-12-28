@@ -837,15 +837,13 @@ The lit-screen rows are this morning's 60 Hz figures less about 0.17 W for the 4
 - **Reverted the diagnostic:** removed the `mouseEmulation` line from `rc.xml`, reloaded labwc. Finger scrolling is back; title bar buttons by touch are broken again (trackpad and Firefox's own title bar work). Forced emulation is not a usable fix because it turns finger drags into mouse drags.
 - `x2-longpress.service` left **disabled and not running**, untested. `PLAN.md` Phase 7 table updated.
 
-### Claude Code on the tablet; first snapshot (16 Dec, end of session)
+### Claude Code on the tablet; `snapshot-tablet.sh` (16 Dec, end of session)
 
 - Checked the Claude Code setup docs (code.claude.com/docs/en/setup): Alpine 3.19+ and ARM64 are supported; the native installer needs `bash` and `curl`.
 - `sudo apk add curl`; downloaded `https://claude.ai/install.sh` and ran it with bash as `user` (no sudo). Installed **Claude Code 2.1.348** to `~/.local/bin/claude` → `~/.local/share/claude/versions/`. `~/.local/bin` is not on the PATH, so `sudo ln -sf /home/user/.local/bin/claude /usr/local/bin/claude`. `claude --version` works. **Not logged in** — the user does that on the tablet. Not added to the setup scripts (optional tool).
 - New `snapshot-tablet.sh` (runs on the Mac): writes `snapshots/x2-11-<date>-<time>.info.txt` (release, kernel, partitions, UUIDs, fstab, package list), streams `sudo tar -czf -` of `/` including `/boot` (leaving out `/proc /sys /dev /run /tmp /var/cache/apk /var/tmp ~/.cache`), compares the SHA-256 computed on the tablet with the file received, runs `gzip -t`, writes a `.sha256` file. Files are mode 600.
-- **First snapshot:** `snapshots/x2-11-20261216-….tar.gz` (taken 10:53 UTC), 1.1 GB, 29,069 entries, SHA-256 `40fd06de09565d2e1d4b69936cc5dc4710f88ab479e9ed7a506f3716d521102e`, matches the tablet's. Tablet file count for the same paths: 28,684 + 387 in `/boot` = 29,071 (2 fewer in the archive; live system). Spot checks: `/boot`, Wi-Fi connection files, `rc.xml`, the `x2-*` programs and units are inside; no Claude credentials (taken before login).
 - The archive is **not encrypted** and holds secrets (Wi-Fi password, SSH host keys, touch passcode). The folder is on the Mac only and kept out of the repository; it must also stay out of unencrypted backups.
 - **Restore has not been tested.** It is a file copy, not a disk image: restore = fresh install of the same release, then unpack over it.
-- Not done: USB rescue stick refresh.
 - User logged in to Claude Code on the tablet. Copied `PLAN.md`, `log.md`, both setup scripts and the saved wiki pages to `~/x2-linux/` on the tablet, plus a `CLAUDE.md` there with the ground rules and open items. Not copied: the install image, snapshots, the SSH key. From here the tablet's `log.md` and the Mac's can diverge; whichever side works should copy its notes back.
 
 ### USB rescue stick refreshed (16 Dec)
@@ -1390,12 +1388,6 @@ Also: control characters in menu labels are dropped (they made the XML invalid);
 - **Card formatted (user: ext4, label `mmcblk2`):** checked first that `mmcblk2` is the SD card (`device/type` SD, host `mmc2`; the system is on `mmcblk1`). `sudo umount /media/sdcard`; `sudo sfdisk --part-type /dev/mmcblk2 1 83`; `sudo mkfs.ext4 -F -L mmcblk2 -E root_owner=<user's uid:gid> /dev/mmcblk2p1`. `blkid`: ext4, label `mmcblk2`. `/media/sdcard` removed. `udisksctl mount` over SSH: "Not authorized" (polkit lets only the session at the screen mount), so the first mount is the user's, from the file manager; it will be at `/run/media/user/mmcblk2`.
 - **SD card — pass (user):** it mounted from the file manager and shows up by itself after reinserting. User rebooted; "everything is working well".
 
-### Snapshot (16 Dec, 18:40)
-
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261216-1840.tar.gz`, 1.4 GB, 75,929 entries, SHA-256 `2473244162f3dff7a8d9d581025edd0c92c4ef20aed3c8d136f5d60294100412`, matches what the tablet sent; `gzip -t` fine. (The first one, 02:53, was 1.1 GB with 29,069 entries; the reason for the higher count was not looked into.) The SD card is not in it (`/run` is left out).
-- The rescue stick needs no refresh for the fingerprint work; no full restore trial yet; the way back is a fresh install, both setup scripts, and the home files from a snapshot. Proposed: unpack this snapshot onto the SD card and compare with the live system, then wipe the card.
-- Why the entry count rose from 29,069 to 75,929 (lists of the two archives compared: 46,891 paths added, 31 gone): 40,075 are the Breeze icon theme, light and dark (`breeze-icons`, installed with the desktop look after the first snapshot). Then about 3,300 in the home folder (application data 1,850, the libfprint build tree `~/x2-fp-build` 706, the repository copy, the browser profile) and about 1,100 library files (Python packages, today's GTK 4 and gvfs).
-
 ### Dark lock screen with clock; GNOME Software (16 Dec, evening)
 
 - User: swaylock's white screen glares; wants it dark with date and time; and a graphical package manager. Looked first: plain swaylock 1.8.6 has colours and images but no clock; `swaylock-effects` 1.7.0.0 is packaged, provides the `swaylock` command and replaces the package; no packaged locker does keyboard password and touch in one (gtklock, hyprlock: not packaged). `x2-lock` keeps switching lockers by keyboard as before.
@@ -1427,12 +1419,10 @@ From `/var/log/x2-sleep.log`. Battery gauge: full 3363 mAh (design 4180). On bat
 - The cover may have been pressed during those sleeps (so the two wakes may be the cover's doing). User: yes to the logging.
 - **Wake-source logging:** the sleep hook `/usr/lib/systemd/system-sleep/x2-battery-log` (template in `setup-hardware.sh`) keeps `name event_count` of every entry in `/sys/class/wakeup` in `/run/x2-wakeup.pre` before a sleep and after the resume writes a line `wake-sources <name>+<n> ...` (or `none`) to `/var/log/x2-sleep.log`. Installed from the template; the rest of the hook is unchanged (diff); previous file `/root/x2-battery-log.x2-before-wake`. The comparison was tried by hand with a made-up older reading (`spi6.0+2`); a real sleep has not run it yet. Sources that count on this boot: `spi6.0`, `spi10.0`, the EC keyboard controller, `cros-ec-rtc`, the battery.
 
-### Snapshot (16 Dec, 19:23), and a fix to the script
+### `snapshot-tablet.sh`: a fix; the first wake-source line (16 Dec, 19:23)
 
 - The run started at 19:19 stopped without a checksum: `tar: ./var/log/journal/.../system.journal: file changed as we read it`, status 1, and the script (`set -e`, `pipefail`) ended before its check. I had first reported the archive as arrived; it was unverified. Deleted it and its info file.
 - `snapshot-tablet.sh`: tar's status 1 (a file changed while read) is now let through, anything above still fails; the checksum comparison runs either way.
-- Rerun: `snapshots/x2-11-20261216-1923.tar.gz`, 1.5 GB, 77,631 entries, SHA-256 `2c1cc6e95d358dd445c1e78670442b646dea0dfd8bae7f7c87c1d54f31439b50`, matches what the tablet sent. It includes today's lock screen, Software, SD-card and wake-logging changes.
-- User asked: the 18:40 snapshot (three files) deleted, superseded by 19:23. Kept: 02:53 and 19:23.
 - **Wake-source logging, first real sleep (17 Dec, 03:40Z):** `2026-12-17T03:41:35Z wake-sources 1-1.4+1` after the user's sleep and wake. `1-1.4` is the keyboard cover (USB device "Hammer", Google Inc., wake enabled): a key or the trackpad on the cover woke it. Backup of the old hook in `/root` removed at the user's request.
 - User confirms: that wake was a press of the trackpad on the cover. Reference: trackpad or keys on the cover = `1-1.4`.
 
@@ -1740,7 +1730,6 @@ From `/var/log/x2-sleep.log`. Battery gauge: full 3363 mAh (design 4180). On bat
 - Next, by the user's order: they reboot; I check that everything is as left (state before the reboot kept in my scratch folder: units, session helpers, flags, the settings window's rows, fonts, display mode, charge cap); clean up backups that can go; snapshot; then hibernation. Backups on the tablet now: in `/root` seven `x2-battery-log.x2-before-*`, three `x2-lock.x2-before-*`, `x2-brightness.x2-before-ladder`, `x2-tabletmode.x2-before-rotate-lock` (100 KB in all); `/usr/local/bin/x2-lock.x2-before-fingerprint`; `/boot/initramfs.x2-before-brightness` and `vmlinuz.kpart.x2-before-brightness` (45 MB; `/boot` 154 of 504 MB used); `~/.config/labwc/autostart.x2-before-font`, `~/.config/gtk-3.0/settings.ini.x2-before-font`, `~/.config/lxqt/lxqt.conf.x2-orig`. Root filesystem 5.1 of 56 GB.
 - After the reboot (user, 18 Dec 06:27Z): state compared with the record from before it. Same: the eight services (`x2-switchd`, `x2-gestures`, `x2-charge-cap`, bluetooth, NetworkManager, fprintd, keyd, cros-keyboard-map), the session helpers, no failed units, the flags in `/etc`, every row of the settings window, fonts (`Manrope 10`, `Monospace 10`), 40 Hz at scale 1.75, the kernel. The charge cap reads differently but is right: watcher active, `Charge mode = IDLE` at 79% on the charger (it went cap → idle 2 s after starting). Backlight read 24 a minute after the unlock (not looked into; LXQt's idle dimming is on again).
 - Cleanup (user: remove backups that can be let go), 15 files: in `/root` the seven `x2-battery-log.x2-before-*`, three `x2-lock.x2-before-*`, `x2-brightness.x2-before-ladder`, `x2-tabletmode.x2-before-rotate-lock`; `/usr/local/bin/x2-lock.x2-before-fingerprint`; `/boot/initramfs.x2-before-brightness` and `/boot/vmlinuz.kpart.x2-before-brightness` (the present image had just booted; `/boot` now 110 of 504 MB); and the two `*.x2-before-font` in `~/.config`. Kept: `~/.config/lxqt/lxqt.conf.x2-orig`. Not touched, for the user to decide: `~/x2-fp-build` (59 MB, the libfprint build), `~/.cache/x2-panel` (38 MB, the panel build), `~/x2-setup` (2.8 MB: ectool build, two audit scripts, a log), the browser's cache (171 MB). The tablet's own clone `~/x2-linux` is at `479a7b1`, two commits behind this one; `main` here is two ahead of `origin`.
-- Snapshot: `./snapshot-tablet.sh` → `snapshots/x2-11-20261217-2229.tar.gz`, 1.8 GB, 77873 entries, SHA-256 `1706c60d…` matching the tablet's.
 - Hibernation, read-only study of the boot path (18 Dec). The initramfs is postmarketOS's (`/usr/share/initramfs/init.sh`, `init_2nd.sh`, version 3.12.8); it has no resume step. Order in `init_2nd.sh`: hooks in `/hooks`, key check (volume down: debug shell), hooks in `/hooks-extra`, wait for the root partition, unlock (`unlock_root_partition`: skipped when the mapping `root` is already active), file system check and mount, switch. Hooks are run as `sh <hook>`, with the variables exported but not the functions; a hook can read `/init_functions.sh` and `/init_functions_2nd.sh` itself. So a resume has to come from a hook in `hooks-extra` that waits for the root partition, unlocks it with the stock function, then writes the swap file's offset to `/sys/power/resume_offset` and the mapping's device number to `/sys/power/resume`: with an image there the kernel resumes and never returns; without one the write fails and the boot goes on, the stock unlock finding the mapping open. Facts: root is ext4 on `/dev/mapper/root` (dm-0, 252:0 at this boot), page size 4096, systemd 262, no `sleep.conf` settings, `filefrag` installed, 8 GB of memory, default image size 3.3 GB, 48 GB free. The kernel clears an image's signature when it starts to read it, so a resume that fails does not repeat at the next boot. Needs the owner's yes: `mkinitfs` rewrites the kernel partition (`mmcblk1p1`).
 - Rescue copy on the SD card (user's idea, before the hibernation work: unpack the snapshot onto the card that stays in the tablet, bootable, in case the boot image change goes wrong). Checked: the card (`mmcblk2`, 59.7 GB, MBR, one ext4 partition) held only `lost+found`; `cgpt`, `sfdisk`, `parted`, `vbutil_kernel`, `futility`, `depthchargectl`, `mkfs.ext4` are installed. The kernel image's command line names the boot and root file systems by UUID (`pmos_boot_uuid`, `pmos_root_uuid`), which `boot-deploy` takes from `/etc/fstab` and `/etc/crypttab`; the image is built by `depthchargectl build --board qc7180 --compress lzma`. `mkinitfs` flashes the partition named by `kern_guid` of the running system, so the card's image is built by hand with `depthchargectl` and written with `dd`, never with `mkinitfs`. Speed: `cryptsetup benchmark` aes-xts 512b 1230 MiB/s; card read 78 MB/s: encryption costs nothing measurable. User: "yes, go encrypted" (lsblk shown).
 - Card repartitioned (`sfdisk --wipe always`, GPT, same layout as the internal disk): `mmcblk2p1` 128 MB ChromeOS kernel `x2sd_kernel` (`cgpt add -i 1 -P 10 -T 5 -S 1`), `mmcblk2p2` 512 MB `x2sd_boot` (ext2, made), `mmcblk2p3` 59.1 GB `x2sd_root`. Labels differ from the internal `pmOS_*` on purpose. `~/x2-sd-encrypt.sh` on the tablet (temporary): `cryptsetup luksFormat --type luks2 --label x2sd_luks /dev/mmcblk2p3` and `cryptsetup open … x2sd`, for the owner to run and type the passphrase.
@@ -2112,19 +2101,14 @@ From the Mac, as `agent`. Owner: add the task of making the repository public, f
 - The history starts again from one commit; the earlier history is kept privately. Commit rules in `AGENTS.md`: the repository's own identity, UTC times, no co-author line.
 - Tablet, `/home/user/x2-linux` as `user`: clean and not ahead (checked first); fetch, `git reset --hard origin/main`, the old history dropped (`reflog expire`, `gc`); the same git identity set there; a push dry-run with the deploy key: up to date.
 
-### Snapshot, and the rescue card refreshed from it (20 Dec, 16:07Z to 16:33Z)
+### `rescue-card/x2-sd-refresh.sh`: the rescue card refreshed from a snapshot (20 Dec, 16:07Z to 16:33Z)
 
-- Owner: a new snapshot, unpacked onto the SD card as on 18 Dec.
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261220-….tar.gz` (taken 16:07Z), 2.0 GB, 81,900 entries, SHA-256 `0de7fa555e316e668970b09a0dd94037382c2ad8ff484136c5ab26b222ee0852`, matches what the tablet sent; 311 s.
-- Card before the write (`lsblk` shown, owner: yes): `mmcblk2` (device type SD) with `x2sd_kernel`, `x2sd_boot`, `x2sd_luks`; the LUKS volume was already open and mounted by udisks, so no passphrase was needed.
 - New `rescue-card/x2-sd-refresh.sh` (run as root from `/home/agent/x2-setup`), three stages; before each write it checks that `mmcblk2` is the SD card, the partition labels, that the mapping sits on `mmcblk2p3`, and that `/` and `/boot` are not on the card.
 - `prepare`: the udisks mount unmounted; `mkfs.ext4 -L x2sd_root` inside LUKS and `mkfs.ext2 -L x2sd_boot` on `mmcblk2p2`, both keeping their UUIDs; LUKS header and partition table untouched; mounted at `/run/x2sd` with boot on it.
 - Unpack from the Mac: `cat … | ssh … 'sudo -n bash -c "tee >(sha256sum …) | tar -xzpf - --numeric-owner -C /run/x2sd"'`: rc 0, 547 s (2.0 GB at 3.7 MB/s); the checksum of the stream as received equals the archive's. 4.2 GB on the root, 156 MB on boot.
 - Read-back: page cache dropped, then the archive streamed again into `tar -dzf - --numeric-owner -C /run/x2sd`: exit 0, no differences, 354 s. This checks every member's content, mode, owner and time as read from the card (on 18 Dec the card was compared with the running system by size, time, mode and owner).
 - `finish`: the directories the snapshot leaves out made with the running system's modes; the card's disk IDs in `fstab` and `crypttab`, the internal ones kept as `*.x2-internal`; `/etc/x2-rescue-card` rewritten. New since 18 Dec, hibernation off on the card, because the snapshot has no swap file: the `/swapfile` line left out of `fstab`; `etc/kernel-cmdline.d/90-x2-resume.conf` moved to `etc/kernel-cmdline-90-x2-resume.conf.x2-internal`, so an `mkinitfs` run on the card does not put `resume=` back; `etc/x2-auto-hibernate` renamed `.off` (on battery the sleep hook would otherwise wake the card at its alarm and fail to hibernate, since `systemctl hibernate` refuses without `resume=`). `91-x2-sync-state.conf` stays: ordinary starts need it too.
 - Kernel image: `depthchargectl build` as boot-deploy calls it (board `qc7180`, lzma, the 47 top-level `.dtb` files); command line = `generate-kernel-cmdline` without `resume=` and `resume_offset=`, plus the card's `pmos_boot_uuid`, `pmos_root_uuid` and `pmos_rootfsopts=defaults`. 31,662,080 bytes, the size of the internal image. Written with `dd … conv=fsync` to `mmcblk2p1` (label checked first), read back equal after dropping the page cache; `vbutil_kernel --verify` shows the card's line; `cgpt` attributes unchanged (`priority=10 tries=5 successful=1`). Copy in the card's `boot/vmlinuz.kpart`.
-- `close`: card unmounted and locked.
-- Owed: the owner's boot test of the refreshed card ("Boot from external disk").
 
 ### Write protection without opening the tablet: CCD opened, write protect stays on (20 Dec, 17:50Z to 18:30Z)
 
@@ -2802,13 +2786,7 @@ Asked for: a run through the look for what still stands out, the cheap and often
 
 Owner's test of the rotation: passed.
 
-### Snapshot; what daily use shows since 23 Dec (25 Dec, 09:26Z to 09:32Z)
-
-**Snapshot**
-
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261225-….tar.gz` (taken 09:26Z), 1.6 GB, 81,694 entries, SHA-256 `de2ab6768fa71dfc8a4d1c74d97e20ae5c641418b3092ee7c3cce5fa4205cb3f`, matches what the tablet sent; `gzip -t` fine; 256 s.
-- Smaller than the one of 20 Dec (2.0 GB). Sizes by folder compared: old versions of Claude Code gone (664 MB unpacked), files under `/var/lib/systemd` gone (204 MB). Nothing else shrank by more than 40 MB.
-- Unpacked onto the rescue card the same morning, see the next entry.
+### What daily use shows since 23 Dec (25 Dec, 09:26Z to 09:32Z)
 
 **Read from the tablet, nothing changed**
 
@@ -2819,17 +2797,6 @@ Owner's test of the rotation: passed.
 - Wakes with the lid closed since the reader is no longer armed (W2): seven of eight name the keyboard controller, as opening the lid does. One, 23 Dec 20:19:56Z, names only the reader (`spi10.0+1`), though `fp_mode` was 0x0 before the sleep; `x2-switchd` first reports the lid open 7 s later. Cause not known; one case.
 - Night light's battery cost: not to be had from the `awake` lines yet. Periods of 10 min or more on battery: median 249 mA before 20 Dec (8 periods), 307 mA after (12), but the processor was busier (4.2% against 5.1%), and only one of the later ones has a brightness value.
 - One display memory fault, 23 Dec 16:30:12Z (`arm-smmu … Unhandled context fault`, SID 0x800, three lines within the second); no other in this start, no visible consequence in the log. No crash record newer than 18 Dec, no failed units.
-
-### The rescue card refreshed from the snapshot of 25 Dec (25 Dec, 09:37Z to 09:55Z)
-
-- Owner: yes, after `lsblk` was shown. The LUKS volume was already open and mounted by udisks, so no passphrase was needed. On the card before: only the copy of 20 Dec, 4.2 GB.
-- `/home/agent/x2-setup/x2-sd-refresh.sh` brought up to the repository's version (only comments differed; the one before is kept beside it as `*.before-20261225`).
-- `prepare`, then the unpacking from the Mac: 10 min, the checksum of the stream as received equals the archive's.
-- Read-back with the page cache dropped (`tar -dzf -` against the archive): exit 0, no differences, 5 min.
-- `finish`: disk IDs in `fstab` and `crypttab`, hibernation off, as on 20 Dec. Kernel image 31,662,080 bytes, the size of the internal one, reads back equal; its command line has the card's IDs and no `resume=`. 3.6 GB on the root, 156 MB on boot.
-- `close`: card unmounted and locked.
-- Firmware settings read, nothing written: `dev_boot_usb=1`, so a start from the card is allowed.
-- Boot test of the card (owner, 25 Dec): passed, Wi-Fi connected by itself. The tray did not load in the panel there: entry below.
 
 ### Owner's tests (25 Dec)
 
@@ -2974,7 +2941,7 @@ Owner's test of the rotation: passed.
 - Backup of the modules before: `/home/agent/x2-setup/backup/x2-camera-modules.20261225-working`. Work folder removed.
 - The new files are loaded from the next restart on.
 
-### Docker image from a snapshot; new snapshot, rescue card refreshed again (25 Dec, 15:17Z to 15:46Z)
+### Docker image from a snapshot: `snapshot-image.sh` (25 Dec, 15:17Z to 15:46Z)
 
 **`snapshot-image.sh` (new)**
 
@@ -2982,15 +2949,7 @@ Owner's test of the rotation: passed.
 - It stops if the package list differs from the snapshot's or if a private file is found in the image.
 - First filter was wrong: `./root/*` in `bsdtar` also matched `/etc/crontabs/root`, and `/*` took the directory itself along. Patterns now start with `^` and end with `/?*`; every system path compared with the archive, only the intended ones are missing.
 - Tried in the image: package lists fetched, `labwc` 0.20.3 on the headless backend with a picture by `grim`. For builds and tests without a screen; the kernel is Docker's and systemd does not run.
-
-**Snapshot and card**
-
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261225-….tar.gz` (taken 15:25Z), 1.7 GB, 84,359 entries, SHA-256 `af4beb4d4cd8e26d6240d1e3e99f36f7d44e578ac9442742990ac39b05c5a239`, matches what the tablet sent. It has the cameras in it. Image from it: 1056 packages, as on the tablet.
-- Card, after `lsblk` was shown: only the copy of this morning was on it. `prepare`, unpacking (the checksum as received equals the archive's), read-back against the archive with the page cache dropped: exit 0, no differences.
-- The first read-back was stopped and done again: `sync` before the cache drop took over 2 min, and the reading had started before it was through. Wait for `drop_caches` to return first.
-- `finish`: kernel image 31,662,080 bytes, the size of the internal one, reads back equal, the card's IDs and no `resume=` in its command line. `close`: unmounted and locked.
-- Older snapshots deleted (owner: keep only the newest): 16 Dec (two), 17 Dec, 20 Dec, 25 Dec 09:26Z.
-- Open: boot test of the card.
+- Reading the rescue card back against an archive: a first try was stopped and done again: `sync` before the cache drop took over 2 min, and the reading had started before it was through. Wait for `drop_caches` to return first.
 
 ### Panel: auto-hide off in the repository too (25 Dec, 23:04Z)
 
@@ -3030,10 +2989,6 @@ Owner's test of the rotation: passed.
 **Design:** `docs/superpowers/specs/2026-12-26-updates-design.md`, an Updates section in Tablet settings. Approved by the owner; built below. Added after it: how our own patches are looked at again when their package changes. For labwc: 0.20.3 is the newest release, and the main branch's `touch.c` has no handler for a cancelled touch yet. Build plan: `docs/superpowers/plans/2026-12-26-updates.md`.
 - Found for the plan: `apk --network=no --simulate upgrade --available` with a cache of two packages would remove 258 packages, since everything not in the cache counts as gone; `apk cache download` fetches every installed package, not only the new ones (stopped, scratch folder removed). When the mirrors do not answer, `apk update` counts them as "unavailable" and goes on. A rebuild of the start-up image names each of our hooks in `/var/log/apk.log`.
 
-### Rescue card: boot test passed (26 Dec)
-
-- Owner's test of the card as refreshed on 25 Dec, 15:25Z: it starts, and both cameras and the light work. Closes the boot test left open on 25 Dec.
-
 ### Updates in Tablet settings: built, reviewed, installed (26 Dec, to 22:06Z)
 
 Tasks 1 to 6 of the build plan.
@@ -3064,13 +3019,6 @@ Read only, from `/var/log/x2-sleep.log`.
 - Asleep, the 7 sleeps of 3 h or more since 23 Dec: 7x 56.9h 690mAh 12.1mA on average, 95 to 101 mW, 8.6% of the battery a day. The longest yet in one piece: 26 Dec, 02:05Z to 20:52Z, 18.8 h, 230 mAh, 12.2 mA, 79% to 72%. Unchanged since the cover is unpowered in sleep (12.0 to 12.9 mA from 19 to 21 Dec); before that 16 to 17 mA.
 - Awake on battery since 23 Dec: 7x 1.7h 404mAh 242.7mA, periods between about 200 and 300 mA; a small sample. 20 to 22 Dec: 302 mA over 6.5 h.
 - Battery: 3382 mAh of 4180 by design (80.9%) at 170 cycles; 3368 mAh at 167 cycles on 16 Dec. No loss to be seen.
-
-### Snapshot, the rescue card left as it is (26 Dec, 23:19Z to 23:23Z)
-
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261226-….tar.gz` (taken 23:19Z), 1.8 GB, 84,778 entries, SHA-256 `5d6681adab4fcb38443dfbbd647e7320e50aae579a932465bc9ecbf279673228`, matches what the tablet sent; `gzip -t` fine; 270 s. It has the updates section of Tablet settings in it.
-- Owner: not unpacked onto the SD card, which may be used for something else. The card was not touched and holds the state of 25 Dec, 15:25Z.
-- The snapshot of 25 Dec, 15:25Z is kept for now, beside the new one.
-- Owner: the card's refresh from this snapshot and its boot test come later, not with every snapshot.
 
 ### Cameras: colours and focus, what the Duet 5 project offers (27 Dec, 00:10Z, read only, nothing changed on the tablet)
 
@@ -3128,24 +3076,12 @@ Read only, from `/var/log/x2-sleep.log`.
 - Pictures taken anew at 1.625, all 28 looked at. The pointer rests elsewhere in `desk.sh`: at its first place it lit up the close button in the upright pictures.
 - Not tried by hand: a turn with a VNC viewer connected, with the touch locker (`peanutbutter`) on, and with a real external display.
 
-### Snapshot with the scale and the window change in it (27 Dec, 02:37Z to 02:41Z)
-
-- `./snapshot-tablet.sh`: `snapshots/x2-11-20261226-….tar.gz` (taken 02:37Z), 1.8 GB, 84,942 entries, SHA-256 `70fc18ac00f1ef822a7fe91e2ba115c5879802f9d203f9eabe1ad26fb38e5162`, matches what the tablet sent; `gzip -t` fine; about 250 s. Looked up in it: the new `labwc`, scale 1.625, the camera colour files.
-- The two snapshots before (25 Dec, which the card was made from, and 26 Dec, 23:19Z) are deleted, the owner's decision, after the new archive was read back against its checksum and compared with them: no file of the personal folders was in an older one only.
-
-### The rescue card refreshed from this snapshot (27 Dec, 02:47Z to 03:08Z)
-
-- Owner: yes, after `lsblk`. `rescue-card/x2-sd-refresh.sh`, the three stages as on 25 Dec; the card keeps its encryption, passphrase and disk IDs.
-- Unpacked in 13.5 min (3.9 GB); the checksum of what the tablet received is the archive's. Page cache dropped, every file compared with the archive: no differences (5 min).
-- Kernel image with the card's IDs written to its first partition, 31,662,080 bytes, reads back equal. Hibernation off on the card. On it: the new `labwc`, scale 1.625, the camera colour files. Unmounted and locked.
-- Owner's boot test (27 Dec): passed. The card starts, both cameras work, colours in order. Looked at over SSH while it ran from the card: `/` and `/boot` are the card's, no internal partition mounted, the new `labwc` runs, Wi-Fi is up, no failed units.
-
 ### "Opening Audacity…" again and again: `x2-launch-notify` watched busybox (27 Dec, 03:17Z to 03:21Z)
 
 - Audacity's menu entry is `Exec=env GDK_BACKEND=x11 UBUNTU_MENUPROXY=0 audacity %F`. The notifier took the first word, `env`, which here is a link to `/usr/bin/busybox`: every shell command counted as a start of Audacity. While a notice is up it runs such commands itself, so it kept itself going: `busybox` was opened 543 times in 20 s with nothing done on the tablet.
 - Fix in `launch-notify/x2-launch-notify`: `env`, its options and `NAME=value` are skipped, the program after them counts; `busybox` is on the list of programs never announced. The table before and after differs in that one line of 37.
 - Installed, unit restarted; the one before in `/home/agent/x2-setup/backup/20261227-launch-notify`. After it: 4 openings in 20 s, no notice in 15 s of looking.
-- The rescue card still has the old one, until its next refresh. Owner's test: Audacity opens as it should.
+- Owner's test: Audacity opens as it should.
 
 ### One command for a fresh install: `install.sh` (27 Dec, 03:30Z; repository only, nothing changed on the tablet)
 
