@@ -10,7 +10,8 @@ with the panel stopped, because the panel rewrites panel.conf itself.
   Colours with transparency must be written rgba(r, g, b, a): Qt style
   sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
 - panel.conf [taskbar]: icons only, 44 wide, grouped by program.
-- panel.conf [panel1]: hidable=false (no auto-hide).
+- panel.conf [panel1]: hidable=false (no auto-hide), where nothing is chosen yet;
+  and a button for the on-screen keyboard, seen in tablet mode only (x2-osk).
 - lxqt.conf: theme=x2-dark.
 """
 import os, shutil
@@ -68,7 +69,8 @@ shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
    button marks a running program, brighter for the one in front. */
 #QuickLaunch QToolButton,
 #TaskBar QToolButton,
-#DesktopSwitch QToolButton {
+#DesktopSwitch QToolButton,
+#CustomButton {
     color: #e1e6e6;
     background: transparent;
     border: none;
@@ -81,9 +83,11 @@ shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
 
 #QuickLaunch QToolButton:hover,
 #TaskBar QToolButton:hover,
-#DesktopSwitch QToolButton:hover { background: rgba(255, 255, 255, 32); }
+#DesktopSwitch QToolButton:hover,
+#CustomButton:hover { background: rgba(255, 255, 255, 32); }
 
-#QuickLaunch QToolButton:pressed { background: rgba(255, 255, 255, 53); }
+#QuickLaunch QToolButton:pressed,
+#CustomButton:pressed { background: rgba(255, 255, 255, 53); }
 
 #TaskBar QToolButton:on,
 #TaskBar QToolButton:pressed,
@@ -121,6 +125,17 @@ rest = rest[:e] + """#WorldClock:hover {
 """ + rest[f:]
 open(dst + "/lxqt-panel.qss", "w").write(head + panel + q[b:c] + shelf + rest)
 
+def getkey(path, section, key):
+    if not os.path.exists(path):
+        return None
+    insec = False
+    for line in open(path).read().split("\n"):
+        if line.startswith("["):
+            insec = (line == "[%s]" % section)
+        elif insec and line.startswith(key + "="):
+            return line[len(key) + 1:]
+    return None
+
 def setkey(path, section, key, value):
     # On a fresh system neither file is there before the first login. A file with
     # only these keys is enough: LXQt takes the others from /etc/xdg/lxqt.
@@ -150,6 +165,31 @@ for k, v in (("buttonStyle", "Icon"), ("buttonWidth", "44"), ("groupingEnabled",
 # it on: "Configure Panel". The panel then leaves a thin line at the bottom and
 # windows get its height. It comes back when the pointer touches the bottom edge
 # or, by finger, on a swipe up from that edge (x2-gestures and our panel build).
-setkey(p, "panel1", "hidable", "false")
+# Since 28 Dec 2026 only where nothing is chosen yet: a later run of this script
+# leaves it as it was set there.
+if getkey(p, "panel1", "hidable") is None:
+    setkey(p, "panel1", "hidable", "false")
+# A button for the on-screen keyboard, for programs that never ask for it: the
+# panel's own "custom command", fed by x2-osk (setup-lxqt.sh), which gives it an
+# icon in tablet mode only. outputFormat 1 is an icon; the command goes on running
+# and writes a line at every change.
+plugins = getkey(p, "panel1", "plugins")
+for path in ("/etc/xdg/lxqt/panel.conf", "/usr/share/lxqt/panel.conf"):
+    plugins = plugins or getkey(path, "panel1", "plugins")
+plugins = [x.strip() for x in (plugins or "").split(",") if x.strip()]
+if not plugins:
+    print("   no list of the panel's parts found: no keyboard button")
+else:
+    if "x2keyboard" not in plugins:
+        right = [plugins.index(x) for x in ("statusnotifier", "tray", "mount", "volume", "worldclock")
+                 if x in plugins]
+        plugins.insert(min(right, default=len(plugins)), "x2keyboard")
+        setkey(p, "panel1", "plugins", ", ".join(plugins))
+    for k, v in (("type", "customcommand"), ("alignment", "Right"),
+                 ("command", "/usr/local/bin/x2-osk button"), ("runWithBash", "false"),
+                 ("outputFormat", "1"), ("continuousOutput", "true"),
+                 ("repeat", "true"), ("repeatTimer", "30"),
+                 ("click", "/usr/local/bin/x2-osk toggle"), ("tooltip", "On-screen keyboard")):
+        setkey(p, "x2keyboard", k, v)
 setkey(home + "/.config/lxqt/lxqt.conf", "General", "theme", "x2-dark")
 print("ok")

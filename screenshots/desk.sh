@@ -155,7 +155,9 @@ wtype -M alt -M ctrl -k Tab -m ctrl -M shift -k Tab -m shift -s 3000 -k Escape -
 wtype -M ctrl -M alt -k Left -s 2500 -m alt -m ctrl; sleep 0.5
 
 # The on-screen keyboard: normal, in two halves, and upright.
+# Without the cover, so that the panel shows its keyboard button.
 wlrctl toplevel close app_id:pcmanfm-qt; kill $term $ed; sleep 1
+sed 's/^mode=.*/mode=tablet/' "$B/run/switchd/state" > "$B/run/switchd/new" && mv "$B/run/switchd/new" "$B/run/switchd/state"
 editor
 layout us
 squeekboard &

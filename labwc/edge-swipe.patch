@@ -1,0 +1,615 @@
+--- a/include/labwc.h
++++ b/include/labwc.h
+@@ -382,6 +382,14 @@
+  * based on the existence of a fullscreen window on the current workspace.
+  */
+ void desktop_update_top_layer_visibility(void);
++
++/*
++ * x2: show the top layer (panel) over a fullscreen window too, for a while or
++ * until x2_top_layer_leave().
++ */
++void x2_top_layer_call(void);
++void x2_top_layer_leave(void);
++bool x2_top_layer_called(void);
+ 
+ /**
+  * desktop_focus_topmost_view() - focus the topmost view on the current
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #include "config.h"
+ #include <assert.h>
++#include <string.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_layer_shell_v1.h>
+ #include <wlr/types/wlr_output_layout.h>
+@@ -250,9 +251,106 @@
+ 		layout_box.x + output->usable_area.x + output->usable_area.width / 2,
+ 		layout_box.y + output->usable_area.y + output->usable_area.height / 2);
+ 	cursor_update_focus();
++}
++
++/*
++ * x2: labwc hides the whole top layer while a fullscreen window is in front, and
++ * with it the panel and the on-screen keyboard. In tablet mode nothing was left
++ * to get out of such a window with. So the layer stays in view over it
++ * - while it is called: for X2_CALL_MS after a swipe up from the bottom edge
++ *   (src/input/touch.c), and longer while it is used or a menu of it is open;
++ * - while the on-screen keyboard is showing, which comes only when asked for.
++ */
++#define X2_CALL_MS 10000
++
++static bool x2_called;
++static struct wl_event_source *x2_call_timer;
++
++static bool
++x2_layer_menu_is_open(void)
++{
++	struct output *output;
++	wl_list_for_each(output, &server.outputs, link) {
++		if (!output_is_usable(output)) {
++			continue;
++		}
++		struct wlr_scene_tree *top =
++			output->layer_tree[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
++		struct wlr_scene_node *node;
++		wl_list_for_each(node, &top->children, link) {
++			struct lab_layer_surface *layer =
++				node_layer_surface_from_node(node);
++			if (!wl_list_empty(&layer->layer_surface->popups)) {
++				return true;
++			}
++		}
++	}
++	return false;
+ }
+ 
++static int
++x2_handle_call_timeout(void *data)
++{
++	if (x2_layer_menu_is_open()) {
++		wl_event_source_timer_update(x2_call_timer, X2_CALL_MS);
++	} else {
++		x2_top_layer_leave();
++	}
++	return 0;
++}
++
+ void
++x2_top_layer_call(void)
++{
++	if (!x2_call_timer) {
++		x2_call_timer = wl_event_loop_add_timer(server.wl_event_loop,
++			x2_handle_call_timeout, NULL);
++	}
++	if (!x2_call_timer) {
++		return;	/* without it the panel would never go away again */
++	}
++	wl_event_source_timer_update(x2_call_timer, X2_CALL_MS);
++	if (!x2_called) {
++		x2_called = true;
++		desktop_update_top_layer_visibility();
++	}
++}
++
++void
++x2_top_layer_leave(void)
++{
++	if (!x2_called) {
++		return;
++	}
++	x2_called = false;
++	wl_event_source_timer_update(x2_call_timer, 0);
++	desktop_update_top_layer_visibility();
++}
++
++bool
++x2_top_layer_called(void)
++{
++	return x2_called;
++}
++
++static bool
++x2_keyboard_is_showing(struct output *output)
++{
++	struct wlr_scene_tree *top = output->layer_tree[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
++	struct wlr_scene_node *node;
++	wl_list_for_each(node, &top->children, link) {
++		struct lab_layer_surface *layer = node_layer_surface_from_node(node);
++		struct wlr_layer_surface_v1 *surface = layer->layer_surface;
++		if (surface->surface->mapped && !layer->being_unmapped
++				&& surface->namespace
++				&& !strcmp(surface->namespace, "osk")) {
++			return true;
++		}
++	}
++	return false;
++}
++
++void
+ desktop_update_top_layer_visibility(void)
+ {
+ 	struct view *view;
+@@ -279,7 +377,8 @@
+ 		if (!output_is_usable(view->output)) {
+ 			continue;
+ 		}
+-		if (view->fullscreen && !(view->outputs & outputs_covered)) {
++		if (view->fullscreen && !(view->outputs & outputs_covered)
++				&& !x2_called && !x2_keyboard_is_showing(view->output)) {
+ 			wlr_scene_node_set_enabled(
+ 				&view->output->layer_tree[top]->node, false);
+ 		}
+--- a/src/input/touch.c
++++ b/src/input/touch.c
+@@ -1,7 +1,17 @@
+ // SPDX-License-Identifier: GPL-2.0-only
++#define _POSIX_C_SOURCE 200809L
+ #include "input/touch.h"
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++#include <wayland-server-core.h>
+ #include <wayland-util.h>
+ #include <wlr/types/wlr_cursor.h>
++#include <wlr/types/wlr_layer_shell_v1.h>
+ #include <wlr/types/wlr_scene.h>
+ #include <wlr/types/wlr_seat.h>
+ #include <wlr/types/wlr_touch.h>
+@@ -14,9 +24,12 @@
+ #include "config/rcxml.h"
+ #include "config/touch.h"
+ #include "idle.h"
++#include "input/input.h"
+ #include "labwc.h"
++#include "session-lock.h"
+ #include "ssd.h"
+ #include "view.h"
++#include "x2-edge.h"
+ 
+ /* Holds layout -> surface offsets to report motion events in relative coords */
+ struct touch_point {
+@@ -80,11 +93,8 @@
+ }
+ 
+ static void
+-handle_touch_motion(struct wl_listener *listener, void *data)
++touch_motion(struct seat *seat, struct wlr_touch_motion_event *event)
+ {
+-	struct seat *seat = wl_container_of(listener, seat, touch_motion);
+-	struct wlr_touch_motion_event *event = data;
+-
+ 	idle_manager_notify_activity(seat->wlr_seat);
+ 
+ 	int touch_point_count = wl_list_length(&seat->touch_points);
+@@ -157,11 +167,8 @@
+ }
+ 
+ static void
+-handle_touch_down(struct wl_listener *listener, void *data)
++touch_down(struct seat *seat, struct wlr_touch_down_event *event)
+ {
+-	struct seat *seat = wl_container_of(listener, seat, touch_down);
+-	struct wlr_touch_down_event *event = data;
+-
+ 	idle_manager_notify_activity(seat->wlr_seat);
+ 
+ 	/* Compute layout => surface offset and save for this touch point */
+@@ -227,10 +234,347 @@
+ 		}
+ 		cursor_emulate_button(seat, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED,
+ 			event->time_msec);
++	}
++}
++
++/*
++ * x2: swipes from the edges of the touchscreen. libinput knows no gestures on
++ * a touchscreen and labwc 0.20.3 passes every finger on to the program under
++ * it. x2-gestures (setup-hardware.sh of x2-linux) reads the screen too, but it
++ * cannot keep a finger from the program: in a remote desktop a swipe also moved
++ * the mouse at the other end.
++ *
++ * So a finger that lands at an edge is held back until it is clear what it is
++ * (include/x2-edge.h). Let go, the program gets it from its beginning. Taken,
++ * nobody else sees it, and x2-gestures is told by a word on its control pipe,
++ * "edge-bottom", "edge-left" or "edge-right"; what happens then is its part.
++ * Without that pipe no finger is held back.
++ *
++ * The sides count only in tablet mode (x2-switchd's state file).
++ */
++#define X2_CTL "/run/x2-gestures/ctl"
++#define X2_SWITCH_STATE "/run/x2-switchd/state"
++
++static struct {
++	enum { X2_FREE = 0, X2_HELD, X2_TAKEN } state;
++	struct wlr_touch_down_event down;	/* the finger, as it came */
++	double x, y;	/* where it is now, from 0..1 */
++	uint32_t time;
++	double width, height;	/* the screen as it is turned, in mm */
++	struct x2_edge edge;
++	struct wl_event_source *timer;
++	char *mark;	/* see x2_leave_mark() */
++	bool mark_tried;
++} x2;
++
++/*
++ * Tells x2-gestures that this labwc sees to the swipes: a file with our process
++ * number. Without it (the packaged labwc, after an upgrade) x2-gestures
++ * recognises the swipe up from the bottom edge itself, as it did before.
++ * Made at the first touch, so that a hidden test desktop, which has no
++ * touchscreen, leaves none.
++ */
++static void
++x2_leave_mark(void)
++{
++	if (x2.mark_tried) {
++		return;
++	}
++	x2.mark_tried = true;
++	const char *dir = getenv("XDG_RUNTIME_DIR");
++	if (!dir) {
++		return;
++	}
++	size_t len = strlen(dir) + sizeof("/x2-labwc-edges");
++	x2.mark = xmalloc(len);
++	snprintf(x2.mark, len, "%s/x2-labwc-edges", dir);
++	FILE *file = fopen(x2.mark, "we");
++	if (!file) {
++		zfree(x2.mark);
++		return;
++	}
++	fprintf(file, "%ld\n", (long)getpid());
++	fclose(file);
++}
++
++static bool
++x2_tablet_mode(void)
++{
++	FILE *file = fopen(X2_SWITCH_STATE, "re");
++	if (!file) {
++		return false;
++	}
++	bool tablet = false;
++	char line[64];
++	while (fgets(line, sizeof(line), file)) {
++		if (!strcmp(line, "mode=tablet\n")) {
++			tablet = true;
++		}
+ 	}
++	fclose(file);
++	return tablet;
+ }
+ 
+ static void
++x2_tell(const char *word)
++{
++	/* Never wait here: the whole desktop would. */
++	int fd = open(X2_CTL, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++	if (fd < 0) {
++		wlr_log(WLR_ERROR, "x2: %s: %s", X2_CTL, strerror(errno));
++		return;
++	}
++	char line[32];
++	int len = snprintf(line, sizeof(line), "%s\n", word);
++	if (write(fd, line, len) != len) {
++		wlr_log(WLR_ERROR, "x2: could not tell x2-gestures '%s'", word);
++	}
++	close(fd);
++}
++
++/* The surface at a place of the touchscreen, if any */
++static struct wlr_surface *
++x2_surface_at(struct seat *seat, struct wlr_touch *touch, double x, double y)
++{
++	double lx, ly, sx, sy;
++	wlr_cursor_absolute_to_layout_coords(seat->cursor, &touch->base,
++		x, y, &lx, &ly);
++	return lab_wlr_surface_from_node(
++		wlr_scene_node_at(&server.scene->tree.node, lx, ly, &sx, &sy));
++}
++
++static bool
++x2_is_keyboard(struct wlr_surface *surface)
++{
++	if (!surface) {
++		return false;
++	}
++	struct wlr_layer_surface_v1 *layer = wlr_layer_surface_v1_try_from_wlr_surface(
++		wlr_surface_get_root_surface(surface));
++	return layer && layer->namespace && !strcmp(layer->namespace, "osk");
++}
++
++/* The size of the screen in mm, as it is turned */
++static void
++x2_measure(struct seat *seat, struct wlr_touch *touch)
++{
++	double width = touch->width_mm, height = touch->height_mm;
++	if (width <= 0 || height <= 0) {
++		width = 233;
++		height = 155;
++	}
++	double left, top, right, bottom;
++	wlr_cursor_absolute_to_layout_coords(seat->cursor, &touch->base,
++		0, 0, &left, &top);
++	wlr_cursor_absolute_to_layout_coords(seat->cursor, &touch->base,
++		1, 1, &right, &bottom);
++	bool turned = (right - left > bottom - top) != (width > height);
++	x2.width = turned ? height : width;
++	x2.height = turned ? width : height;
++}
++
++static uint32_t
++x2_now(void)
++{
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
++}
++
++static void
++x2_free(void)
++{
++	x2.state = X2_FREE;
++	if (x2.timer) {
++		wl_event_source_timer_update(x2.timer, 0);
++	}
++}
++
++/*
++ * A finger that programs get to see. Over a fullscreen window the panel is in
++ * view only while it is called: a touch on it keeps it there, one beside it
++ * sends it away.
++ */
++static void
++x2_deliver(struct seat *seat, struct wlr_touch_down_event *event)
++{
++	if (x2_top_layer_called()) {
++		struct wlr_surface *surface =
++			x2_surface_at(seat, event->touch, event->x, event->y);
++		if (surface && !view_from_wlr_surface(surface)) {
++			x2_top_layer_call();
++		} else {
++			x2_top_layer_leave();
++		}
++	}
++	touch_down(seat, event);
++}
++
++/* Not a swipe: the program gets what it has missed so far. */
++static void
++x2_let_go(struct seat *seat)
++{
++	struct wlr_touch_down_event down = x2.down;
++	x2_free();
++
++	/* The touchscreen can have gone away meanwhile (suspend) */
++	bool here = false;
++	struct input *input;
++	wl_list_for_each(input, &seat->inputs, link) {
++		if (input->wlr_input_device == &down.touch->base) {
++			here = true;
++		}
++	}
++	if (!here) {
++		return;
++	}
++
++	/*
++	 * Each step in a frame of its own: a finger that comes and goes within
++	 * one is no tap to some programs.
++	 */
++	x2_deliver(seat, &down);
++	wlr_seat_touch_notify_frame(seat->wlr_seat);
++	if (x2.x != down.x || x2.y != down.y) {
++		struct wlr_touch_motion_event motion = {
++			.touch = down.touch,
++			.time_msec = x2.time,
++			.touch_id = down.touch_id,
++			.x = x2.x,
++			.y = x2.y,
++		};
++		touch_motion(seat, &motion);
++		wlr_seat_touch_notify_frame(seat->wlr_seat);
++	}
++}
++
++static void
++x2_judge(struct seat *seat, uint32_t now)
++{
++	int verdict = x2_edge_judge(&x2.edge, x2.x * x2.width,
++		x2.y * x2.height, now);
++	if (verdict == X2_EDGE_WAIT) {
++		return;
++	}
++	if (verdict == X2_EDGE_LET_GO) {
++		x2_let_go(seat);
++		return;
++	}
++	x2_free();
++	x2.state = X2_TAKEN;
++	if (verdict == X2_EDGE_BOTTOM) {
++		if (server.input_mode == LAB_INPUT_STATE_PASSTHROUGH) {
++			x2_top_layer_call();
++		}
++		x2_tell("edge-bottom");
++	} else {
++		x2_tell(verdict == X2_EDGE_LEFT ? "edge-left" : "edge-right");
++	}
++}
++
++/* A finger that does not move sends nothing: look again after a while. */
++static int
++x2_handle_timer(void *data)
++{
++	struct seat *seat = data;
++	if (x2.state != X2_HELD) {
++		return 0;
++	}
++	x2_judge(seat, x2_now());
++	if (x2.state == X2_HELD) {
++		wl_event_source_timer_update(x2.timer, X2_EDGE_REST_MS);
++	}
++	return 0;
++}
++
++/* True if the finger is held back */
++static bool
++x2_hold(struct seat *seat, struct wlr_touch_down_event *event)
++{
++	if (!wl_list_empty(&seat->touch_points) || seat->drag.active
++			|| server.session_lock_manager->locked
++			|| (server.input_mode != LAB_INPUT_STATE_PASSTHROUGH
++			&& server.input_mode != LAB_INPUT_STATE_CYCLE)) {
++		return false;
++	}
++	x2_measure(seat, event->touch);
++	double x = event->x * x2.width, y = event->y * x2.height;
++	int edges = x2_edge_at(x, y, x2.width, x2.height);
++	if (!edges) {
++		return false;
++	}
++	if ((edges & ~X2_EDGE_BOTTOM) && !x2_tablet_mode()) {
++		edges &= X2_EDGE_BOTTOM;
++	}
++	if (edges && x2_is_keyboard(x2_surface_at(seat, event->touch,
++			event->x, event->y))) {
++		/* Typing, but for the swipe up beside the keys */
++		edges &= x2_edge_beside_keys(x, x2.width, x2.height)
++			? X2_EDGE_BOTTOM : 0;
++	}
++	if (!edges || access(X2_CTL, W_OK) < 0) {
++		return false;
++	}
++	if (!x2.timer) {
++		x2.timer = wl_event_loop_add_timer(server.wl_event_loop,
++			x2_handle_timer, seat);
++		if (!x2.timer) {
++			return false;
++		}
++	}
++	x2.state = X2_HELD;
++	x2.down = *event;
++	x2.x = event->x;
++	x2.y = event->y;
++	x2.time = event->time_msec;
++	x2.edge = x2_edge_begin(edges, x, y, event->time_msec);
++	wl_event_source_timer_update(x2.timer, X2_EDGE_REST_MS);
++	return true;
++}
++
++static bool
++x2_has(int32_t touch_id)
++{
++	return x2.state != X2_FREE && x2.down.touch_id == touch_id;
++}
++
++static void
++handle_touch_down(struct wl_listener *listener, void *data)
++{
++	struct seat *seat = wl_container_of(listener, seat, touch_down);
++	struct wlr_touch_down_event *event = data;
++
++	x2_leave_mark();
++	if (x2.state == X2_HELD) {
++		/* A second finger: no swipe */
++		x2_let_go(seat);
++	} else if (x2.state == X2_FREE && x2_hold(seat, event)) {
++		idle_manager_notify_activity(seat->wlr_seat);
++		return;
++	}
++	x2_deliver(seat, event);
++}
++
++static void
++handle_touch_motion(struct wl_listener *listener, void *data)
++{
++	struct seat *seat = wl_container_of(listener, seat, touch_motion);
++	struct wlr_touch_motion_event *event = data;
++
++	if (!x2_has(event->touch_id)) {
++		touch_motion(seat, event);
++		return;
++	}
++	idle_manager_notify_activity(seat->wlr_seat);
++	if (x2.state == X2_HELD) {
++		x2.x = event->x;
++		x2.y = event->y;
++		x2.time = event->time_msec;
++		x2_judge(seat, event->time_msec);
++	}
++}
++
++static void
+ handle_touch_up(struct wl_listener *listener, void *data)
+ {
+ 	struct seat *seat = wl_container_of(listener, seat, touch_up);
+@@ -238,6 +582,15 @@
+ 
+ 	idle_manager_notify_activity(seat->wlr_seat);
+ 
++	if (x2_has(event->touch_id)) {
++		if (x2.state == X2_TAKEN) {
++			x2_free();
++			return;
++		}
++		/* A tap, or too short a swipe: down now, and up below */
++		x2_let_go(seat);
++	}
++
+ 	/* Remove the touch point from the seat */
+ 	struct touch_point *touch_point, *tmp;
+ 	wl_list_for_each_safe(touch_point, tmp, &seat->touch_points, link) {
+@@ -282,6 +635,12 @@
+ 	struct seat *seat = wl_container_of(listener, seat, touch_cancel);
+ 	struct wlr_touch_cancel_event *event = data;
+ 
++	if (x2_has(event->touch_id)) {
++		/* Held back or taken: no program knows of it */
++		x2_free();
++		return;
++	}
++
+ 	struct touch_point *cancelled = NULL;
+ 	struct touch_point *touch_point, *tmp;
+ 	wl_list_for_each(touch_point, &seat->touch_points, link) {
+@@ -372,4 +731,14 @@
+ 	wl_list_remove(&seat->touch_cancel.link);
+ 	wl_list_remove(&seat->touch_motion.link);
+ 	wl_list_remove(&seat->touch_frame.link);
++
++	x2.state = X2_FREE;
++	if (x2.timer) {
++		wl_event_source_remove(x2.timer);
++		x2.timer = NULL;
++	}
++	if (x2.mark) {
++		unlink(x2.mark);
++		zfree(x2.mark);
++	}
+ }
+--- a/src/layers.c
++++ b/src/layers.c
+@@ -376,6 +376,8 @@
+ 	if (seat->focused_layer == layer_surface) {
+ 		try_to_focus_next_layer_or_toplevel();
+ 	}
++	/* x2: over a fullscreen window the on-screen keyboard brings its layer */
++	desktop_update_top_layer_visibility();
+ 	cursor_update_focus();
+ 
+ 	layer->being_unmapped = false;
+@@ -397,6 +399,8 @@
+ 	if (wlr_output) {
+ 		output_update_usable_area(wlr_output->data);
+ 	}
++	/* x2: see handle_unmap() */
++	desktop_update_top_layer_visibility();
+ 
+ 	/*
+ 	 * Since moving to the wlroots scene-graph API, there is no need to

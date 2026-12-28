@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds labwc 0.20.3 with five changes (the first: labwc/touch-cancel.patch,
+# Builds labwc 0.20.3 with six changes (the first: labwc/touch-cancel.patch,
 # a cancelled touch is taken off labwc's list of fingers, like a lifted one)
 # and installs the one program file as /usr/local/bin/labwc. The packaged /usr/bin/labwc
 # stays untouched. The session launcher (/usr/local/bin/startlxqt-labwc,
@@ -25,7 +25,7 @@
 # package is not touched. Also built: /usr/local/bin/x2-nightlight
 # (nightlight/x2-nightlight.c), the client that Tablet settings drives. The
 # unit tests (labwc/test-x2-ctm.c, nightlight/test-x2-nightlight.c, and
-# labwc/test-x2-fit.c for the fifth change) run before anything is built; the
+# labwc/test-x2-fit.c and test-x2-edge.c for the last two changes) run before anything is built; the
 # build stops if one fails. Design:
 # docs/superpowers/specs/2026-12-19-night-light-design.md. X2_NO_CTM=1 in
 # labwc's environment switches the matrix off without a rebuild.
@@ -43,6 +43,16 @@
 # place in the free space, or shrinks if it does not fit, and turning back gives
 # the size and place it had. Unit tests: labwc/test-x2-fit.c; with real windows, in
 # a hidden desktop: labwc/test_x2_windows.py.
+#
+# Sixth change (labwc/edge-swipe.patch with labwc/x2-edge.h, 28 Dec 2026): swipes
+# from the edges of the touchscreen. labwc holds back a finger that lands at the
+# bottom edge or, in tablet mode, at a side until it is clear whether it is a
+# swipe; a swipe never reaches the program under it (in Remmina it moved the
+# mouse at the other end), anything else does, from its beginning. What a swipe
+# does is x2-gestures' part (setup-hardware.sh step 9). And the panel and the
+# on-screen keyboard can be seen over a fullscreen window: labwc hid their whole
+# layer, so in tablet mode there was no way out of one. Unit tests:
+# labwc/test-x2-edge.c.
 #
 # Back to the packaged labwc:  sudo rm /usr/local/bin/labwc  (then log out
 # and in). After a labwc upgrade the launcher ignores this copy by itself;
@@ -98,6 +108,8 @@ cc -std=c11 -Wall -Wextra -Werror -o test-x2-ctm "$HERE/test-x2-ctm.c" -lm
 ./test-x2-ctm
 cc -std=c11 -Wall -Wextra -Werror -o test-x2-fit "$HERE/test-x2-fit.c"
 ./test-x2-fit
+cc -std=c11 -Wall -Wextra -Werror -o test-x2-edge "$HERE/test-x2-edge.c" -lm
+./test-x2-edge
 cc -std=c11 -Wall -Wextra -Werror -I"$HERE" -o test-x2-nightlight "$NL/test-x2-nightlight.c" -lm
 ./test-x2-nightlight
 
@@ -120,6 +132,8 @@ patch -d "labwc-$VER" -p1 < "$HERE/touch-move.patch"
 patch -d "labwc-$VER" -p1 < "$HERE/virtual-pointer.patch"
 cp "$HERE/x2-fit.h" "labwc-$VER/include/x2-fit.h"
 patch -d "labwc-$VER" -p1 < "$HERE/window-fit.patch"
+cp "$HERE/x2-edge.h" "labwc-$VER/include/x2-edge.h"
+patch -d "labwc-$VER" -p1 < "$HERE/edge-swipe.patch"
 # wlroots with the colour matrix patch, as labwc's subproject.
 WLR="labwc-$VER/subprojects/wlroots"
 tar xzf "wlroots-$WLR_VER.tar.gz" -C "labwc-$VER/subprojects"

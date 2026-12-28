@@ -255,7 +255,7 @@ class Patches(Case):
 
     def test_patch_note_on_a_new_version(self):
         notes = self.notes("Upgrading labwc (0.20.3-r0 -> 0.20.4-r0)")
-        self.assertEqual(len(notes), 4)
+        self.assertEqual(len(notes), 5)
         self.assertTrue(all(n.startswith("labwc 0.20.4") for n in notes), notes)
         self.assertTrue(any("night light" in n for n in notes))
 
@@ -782,7 +782,7 @@ class Install(Case):
 
     def test_notes_on_our_patches_are_kept(self):
         self.go("Upgrading labwc (0.20.3-r0 -> 0.20.4-r0)")
-        self.assertEqual(sum(n.startswith("labwc") for n in self.state()["last"]["notes"]), 4)
+        self.assertEqual(sum(n.startswith("labwc") for n in self.state()["last"]["notes"]), 5)
 
     # an installation that died
     def test_dead_installation_is_not_done(self):

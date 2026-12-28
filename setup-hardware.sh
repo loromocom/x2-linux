@@ -955,9 +955,11 @@ echo "== 9. trackpad and touchscreen gestures (x2-gestures)"
 # keyboard: Ctrl+Alt+Left or Right for the other desktop and Ctrl+Alt+Tab for
 # the window switcher over both (bound in the rc.xml of setup-lxqt.sh),
 # Alt-Tab steps for window switching, and XF86Launch2,
-# which setup-lxqt.sh binds to x2-launcher. It also reads the touchscreen: one finger
-# up from the bottom edge opens the window switcher, and a tap outside the
-# switcher or the launcher closes it. A finger or the pen held still sends a
+# which setup-lxqt.sh binds to x2-launcher. It also acts on swipes from the edges
+# of the touchscreen, which our labwc recognises (labwc/edge-swipe.patch, 28 Dec
+# 2026): up from the bottom a short way shows the panel, farther the window
+# switcher; in from a side, without the keyboard cover, is the Back key. A tap
+# outside the switcher or the launcher closes it. A finger or the pen held still sends a
 # right-click (step 8). Root, because it reads input devices and creates two;
 # about 12 MB with its libinput reader.
 sudo tee /usr/local/sbin/x2-gestures >/dev/null <<'EOF'
@@ -987,10 +989,19 @@ libinput and answers with key presses from a virtual keyboard:
 
 and on the touchscreen:
 
-  1 finger up from the bottom edge   open the window switcher (again: close);
-                         if the panel is hidden (auto-hide), show the panel;
-                         with the on-screen keyboard showing, only in the
-                         empty corners beside the keys
+  1 finger up from the bottom edge   a short way: show the panel (a hidden
+                         one, and also over a fullscreen window); farther,
+                         LONG_MM in one go: open the window switcher. With the
+                         switcher open: close it. With the on-screen keyboard
+                         showing, only in the empty corners beside the keys
+  1 finger in from the left or right edge, without the keyboard cover   the
+                         Back key, for the program in front. With the window
+                         switcher or the launcher open: close that
+
+Our labwc (labwc/edge-swipe.patch) sees to it that a program does not get these
+swipes too: it recognises them and writes edge-bottom, edge-left or edge-right to
+the control pipe below. With the packaged labwc there is only the swipe up as
+it was before: a hidden panel first, the switcher at the next swipe.
 
 A tap or click, on the trackpad or the screen, ends an open switcher: on a
 thumbnail labwc picks that window, anywhere else the switcher just closes.
@@ -1006,8 +1017,8 @@ one app-id prefix per line replaces the list.
   x2-gestures            run (as root, from x2-gestures.service)
   x2-gestures probe      show the devices found and the app in front, then exit
   x2-gestures test       read gesture lines from stdin, print the keys (no devices)
-Other programs (root) can write next, prev, overview, cancel or launcher to
-/run/x2-gestures/ctl. Set X2_GESTURES_DEBUG=1 to log every gesture line.
+Other programs can write next, prev, overview, cancel, launcher or back to
+/run/x2-gestures/ctl (root and the group video). Set X2_GESTURES_DEBUG=1 to log every gesture line.
 """
 import fcntl, glob, grp, os, pty, re, select, struct, subprocess, sys, time
 
@@ -1038,6 +1049,8 @@ SCREEN = "gt7375p"    # name prefix of the touchscreen
 EDGE_MM = 8.0         # a bottom-edge swipe starts this close to the edge
 SWIPE_MM = 15.0       # ... travels at least this far up
 SWIPE_S = 1.0         # ... within this time
+LONG_MM = 25.0        # this far up from where the finger landed, the swipe that
+                      # showed the panel opens the window switcher
 TAP_MM, TAP_S = 4.0, 0.5   # a tap moves and lasts less than this
 LAUNCHER = "fuzzel"   # process name of the launcher that x2-launcher starts
 LEAVE = "lxqt-leave"  # process name of the power menu
@@ -1078,12 +1091,14 @@ BTN_TOOL_FINGER = 0x145
 KEY_SCALE = 120       # the tasks key of the keyboard cover (5th, top row)
 KEY_PROG3, KEY_PROG4 = 202, 203
 KEY_POWER = 116       # the power button
+KEY_BACK = 158        # "Back" (XF86Back): browsers and many others know it
 POWER_HOLD = 0.8      # seconds: held this long, the power button opens the
                       # power menu; let go sooner, it suspends
 NAMES = {KEY_ESC: "Esc", KEY_TAB: "Tab", KEY_LEFTSHIFT: "Shift",
          KEY_LEFTALT: "Alt", KEY_PROG2: "Launch2",
          KEY_PROG3: "Launch3", KEY_PROG4: "Launch4",
-         KEY_LEFTCTRL: "Ctrl", KEY_LEFT: "Left", KEY_RIGHT: "Right"}
+         KEY_LEFTCTRL: "Ctrl", KEY_LEFT: "Left", KEY_RIGHT: "Right",
+         KEY_BACK: "Back"}
 EVENT = struct.Struct("llHHi")
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 UI_DEV_SETUP, UI_DEV_CREATE = 0x405C5503, 0x5501
@@ -1280,6 +1295,19 @@ def panel_reveal():
                  "eco.x2.Panel", "Reveal") == "b true"
 
 
+def labwc_swipes():
+    """True while the labwc that runs recognises the edge swipes itself (our
+    build): it then leaves a file with its process number."""
+    for path in glob.glob("/run/user/*/x2-labwc-edges"):
+        try:
+            pid = int(open(path).read())
+            if open(f"/proc/{pid}/comm").read().strip() == "labwc":
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
 def orientation():
     """Screen rotation as x2-rotate last set it: normal, 90, 180 or 270."""
     for path in glob.glob("/run/user/*/x2-orientation"):
@@ -1449,7 +1477,29 @@ class Engine:
                 + (": switcher closed" if self.alt else ""))
             self.close(False)
 
+    def back(self):
+        """A swipe in from a side: the Back key. The switcher and the launcher
+        are closed by it instead, as by a tap outside."""
+        if self.alt:
+            self.close(False)
+            log("back: switcher closed")
+            return
+        pids = launcher_pids()
+        for pid in pids:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+        if pids:
+            log("back: launcher closed")
+        else:
+            self.tap(KEY_BACK)
+            log("back")
+
     def command(self, word):
+        if word == "back":
+            self.back()
+            return
         if word == "next":
             self.step(1); self.close(True)
         elif word == "prev":
@@ -1838,6 +1888,8 @@ class Touch:
         self.raw = {}             # slot -> [x, y] as the device reports them
         self.down = set()         # slots with a finger on them
         self.touching = False
+        self.up = 0.0             # how far up the finger has been, mm
+        self.showing = False      # its swipe has shown the panel so far
 
     def point(self, slot):
         """(across, down, height) in mm, as the screen is turned right now."""
@@ -1882,7 +1934,8 @@ class Touch:
             self.start = self.point(self.first)
             self.edge = self.start[2] - self.start[1] <= EDGE_MM
             self.fired = False
-            self.far = 0.0
+            self.far = self.up = 0.0
+            self.showing = False
             return
         if count > 1:
             self.single = False
@@ -1891,10 +1944,17 @@ class Touch:
             side = abs(across - self.start[0])
             up = self.start[1] - down
             self.far = max(self.far, side, abs(up))
+            self.up = max(self.up, up)
+            if self.showing and self.up >= LONG_MM:
+                self.showing = False
+                self.switcher()
             if (self.edge and self.single and not self.fired
                     and now - self.since < SWIPE_S
                     and up >= SWIPE_MM and up > 1.5 * side):
                 self.fired = True
+                if labwc_swipes():
+                    return            # it says so itself: see swiped_up()
+                # The packaged labwc.
                 # With the panel hidden (auto-hide) the first swipe brings
                 # the panel back; with it showing, a swipe opens the switcher.
                 # While the on-screen keyboard is showing, only in the empty
@@ -1923,6 +1983,30 @@ class Touch:
             if (self.single and not self.fired and self.far < TAP_MM
                     and now - self.since < TAP_S):
                 self.engine.tapped("touch", self.start[2] - self.start[1])
+
+    def swiped_up(self):
+        """labwc has taken the finger for a swipe up from the bottom edge. It
+        may still be on the screen, or have gone on or left already."""
+        self.fired = True
+        if self.engine.alt:
+            self.engine.close(False)
+            log("touch: swipe up from the bottom edge: switcher closed")
+        elif self.up >= LONG_MM:
+            self.switcher()
+        else:
+            # Over a fullscreen window labwc has brought the panel's layer into
+            # view by now; a panel that hides itself has to come out as well.
+            panel_reveal()
+            self.showing = self.touching
+            log("touch: short swipe up from the bottom edge: panel")
+
+    def switcher(self):
+        if osk_visible():
+            # Away with it first: see frame()
+            osk_hide()
+            time.sleep(0.2)
+        log(f"touch: long swipe up from the bottom edge ({self.up:.0f} mm)")
+        self.engine.command("overview")
 
     def read(self):
         data = os.read(self.fd, EVENT.size * 64)
@@ -2159,7 +2243,13 @@ def main():
             except OSError:
                 words = []
             for word in words:
-                engine.command(word)
+                if word == "edge-bottom":
+                    if touch is not None:
+                        touch.swiped_up()
+                elif word in ("edge-left", "edge-right"):
+                    engine.back()
+                else:
+                    engine.command(word)
 
 
 if __name__ == "__main__":

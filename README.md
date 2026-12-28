@@ -95,7 +95,9 @@ Installed and in daily use since 18 December 2026:
 - Keyboard cover: trackpad, top-row keys, lid close and open, cover unpowered
   while asleep.
 - Tablet mode: detection of the cover, on-screen keyboard, touch gestures,
-  long-press right-click. Rotation in all four orientations with touch and pen
+  long-press right-click. Swipes from the screen's edges, also over fullscreen
+  windows: up a short way for the panel, farther for the window switcher, in
+  from a side for Back. Rotation in all four orientations with touch and pen
   aligned, with the keyboard cover on or off.
 - Lock screen for keyboard and for touch; the fingerprint reader wakes and
   unlocks with one touch.
@@ -124,9 +126,10 @@ few days behind.
 | `setup-lxqt.sh` | Desktop side: the LXQt on labwc session, display, keys, rotation, on-screen keyboard, lock screen, look. Run on the tablet as the normal user. |
 | `PLAN.md` | The plan, phase by phase, with ground rules, backlog and what is open. |
 | `log.md` | The technical record: commands, output that mattered, findings, test results, decisions. |
-| `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, windows that stay on the screen when it turns, the pointer of a VNC viewer, and a display colour matrix in wlroots. |
+| `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, windows that stay on the screen when it turns, swipes from the screen's edges, the pointer of a VNC viewer, and a display colour matrix in wlroots. |
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them; system updates (`x2-update`), with tests. |
+| `gestures/` | Tests for the edge swipes in `x2-gestures`; the program itself is in `setup-hardware.sh`, step 9. |
 | `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
 | `camera/` | The two cameras: build script for the kernel modules, the module that adds the camera nodes, the loader. |
 | `nightlight/`, `idle/`, `squeekboard/` | Night light helper, display-off when idle, on-screen keyboard layouts. |

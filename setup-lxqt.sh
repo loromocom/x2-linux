@@ -936,6 +936,44 @@ ctl=/run/x2-gestures/ctl
 EOF
 sudo chmod 755 /usr/local/bin/x2-switcher
 
+sudo tee /usr/local/bin/x2-osk >/dev/null <<'EOF'
+#!/bin/sh
+# x2-osk [toggle|show|hide]: the on-screen keyboard by hand, for programs that
+# never ask for it (Remmina: the text field is at the other end). The keyboard
+# button on the panel runs it.
+# x2-osk button: feeds that button (panel/x2-shelf.py). Writes the name of its
+# icon in tablet mode and an empty line with the keyboard cover on, now and at
+# every change: Squeekboard runs only in tablet mode (x2-tabletmode).
+# Written by setup-lxqt.sh.
+DIR=/run/x2-switchd
+OSK="sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0"
+
+icon() {
+    if grep -qs '^mode=tablet$' "$DIR/state"; then echo input-keyboard-virtual; else echo; fi
+}
+
+# inotifyd calls this script back with "EVENTS DIR FILE" when the state changes.
+if [ $# -ge 2 ]; then
+    icon
+    exit 0
+fi
+case "${1:-toggle}" in
+    button)
+        icon
+        # In this process's place, so that it ends with the panel.
+        [ -d "$DIR" ] && exec inotifyd "$0" "$DIR:y"
+        exit 0 ;;
+    show) want=true ;;
+    hide) want=false ;;
+    toggle)
+        want=true
+        [ "$(busctl --user get-property $OSK Visible 2>/dev/null)" = "b true" ] && want=false ;;
+    *)  echo "usage: x2-osk [toggle|show|hide|button]" >&2; exit 2 ;;
+esac
+exec busctl --user --auto-start=no call $OSK SetVisible b $want
+EOF
+sudo chmod 755 /usr/local/bin/x2-osk
+
 sudo tee /usr/local/bin/x2-volume >/dev/null <<'EOF'
 #!/bin/sh
 # x2-volume up|down|mute: volume keys, with the x2-osd bar. Written by
@@ -1640,7 +1678,8 @@ fi
 echo "== 8g. panel as a shelf (skip with X2_SHELF=0)"
 # lxqt-panel, restyled: task buttons are icons only and grouped by program,
 # with a line under running programs; flat look in the title bars' greys
-# (own LXQt theme x2-dark). All of it is settings: panel/x2-shelf.py.
+# (own LXQt theme x2-dark). In tablet mode also a button for the on-screen
+# keyboard (x2-osk). All of it is settings: panel/x2-shelf.py.
 # To change things by hand: right-click or long-press the panel, "Configure
 # Panel"; each part of the panel has its own "Configure ..." entry.
 # Back to the old panel: copy panel.conf.x2-before-shelf and
@@ -1695,7 +1734,10 @@ echo "== 8i. labwc's own build: touch fixes, night light (skip with X2_LABWC_FIX
 # the script's own comments. Since 23 Dec 2026 also with
 # labwc/virtual-pointer.patch: a VNC viewer's pointer turns with the screen, and
 # since 27 Dec 2026 with labwc/window-fit.patch: windows that are not maximised
-# stay on the screen, and keep its full width, when it is turned.
+# stay on the screen, and keep its full width, when it is turned. Since 28 Dec
+# 2026 with labwc/edge-swipe.patch: swipes from the screen's edges that the
+# program under the finger does not get, and the panel and the on-screen keyboard
+# over a fullscreen window (what the swipes do: x2-gestures, setup-hardware.sh).
 # Built once (about 640 MB of temporary packages, a minute or two);
 # X2_LABWC_FIX_REBUILD=1 builds it again. Takes effect at the next login.
 # Back to the packaged labwc: sudo rm /usr/local/bin/labwc
