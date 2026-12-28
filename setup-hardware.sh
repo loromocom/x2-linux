@@ -1028,7 +1028,8 @@ one app-id prefix per line replaces the list.
   x2-gestures            run (as root, from x2-gestures.service)
   x2-gestures probe      show the devices found and the app in front, then exit
   x2-gestures test       read gesture lines from stdin, print the keys (no devices)
-Other programs can write next, prev, overview, cancel, launcher or back to
+Other programs can write next, prev, overview, cancel, launcher, back or wake (a
+key press that does nothing but count as input, for x2-idle) to
 /run/x2-gestures/ctl (root and the group video). Set X2_GESTURES_DEBUG=1 to log every gesture line.
 """
 import fcntl, glob, grp, os, pty, re, select, struct, subprocess, sys, time
@@ -1103,13 +1104,14 @@ KEY_SCALE = 120       # the tasks key of the keyboard cover (5th, top row)
 KEY_PROG3, KEY_PROG4 = 202, 203
 KEY_POWER = 116       # the power button
 KEY_BACK = 158        # "Back" (XF86Back): browsers and many others know it
+KEY_WAKEUP = 143      # does nothing by itself, but counts as input
 POWER_HOLD = 0.8      # seconds: held this long, the power button opens the
                       # power menu; let go sooner, it suspends
 NAMES = {KEY_ESC: "Esc", KEY_TAB: "Tab", KEY_LEFTSHIFT: "Shift",
          KEY_LEFTALT: "Alt", KEY_PROG2: "Launch2",
          KEY_PROG3: "Launch3", KEY_PROG4: "Launch4",
          KEY_LEFTCTRL: "Ctrl", KEY_LEFT: "Left", KEY_RIGHT: "Right",
-         KEY_BACK: "Back"}
+         KEY_BACK: "Back", KEY_WAKEUP: "WakeUp"}
 EVENT = struct.Struct("llHHi")
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 UI_DEV_SETUP, UI_DEV_CREATE = 0x405C5503, 0x5501
@@ -1576,6 +1578,11 @@ class Engine:
     def command(self, word):
         if word == "back":
             self.back()
+            return
+        if word == "wake":
+            # x2-idle: a finger on the fingerprint reader, the display is off.
+            self.tap(KEY_WAKEUP)
+            log("display: woken by the fingerprint reader")
             return
         if word.startswith("fingers-"):
             self.hand(word[8:])

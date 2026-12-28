@@ -708,7 +708,14 @@ fp_watch() {
                 wrong=$((wrong + 1)); errors=0
                 note "fingerprint: no match at the wake touch ($wrong)" ;;
             *verify-match*|wake-match)
-                if [ "$out" = wake-match ]; then note "fingerprint: match at the wake touch"; else note "fingerprint: match"; fi
+                if [ "$out" = wake-match ]; then
+                    note "fingerprint: match at the wake touch"
+                else
+                    note "fingerprint: match"
+                    # The display may have gone off since; a touch on the
+                    # reader is no input to the desktop and leaves it off.
+                    x2-idle wake 2>/dev/null
+                fi
                 if pgrep -x swaylock >/dev/null 2>&1; then
                     pkill -USR1 -x swaylock
                 else
@@ -727,7 +734,8 @@ fp_watch() {
                 return ;;
             *verify-no-match*)
                 wrong=$((wrong + 1)); errors=0
-                note "fingerprint: no match ($wrong)" ;;
+                note "fingerprint: no match ($wrong)"
+                x2-idle wake 2>/dev/null ;;
             *)
                 # An error after a long wait is a suspend or the like, not a
                 # broken reader: do not count it, and wait again almost at
@@ -764,6 +772,9 @@ if [ ! -e "$DIR/no-resleep" ] && command -v swayidle >/dev/null 2>&1; then
 fi
 if [ $fpuse = on ]; then
     rm -f "$FPFLAG"
+    # With the display off x2-idle may be listening to the reader, which takes
+    # only one program at a time.
+    x2-idle leave-reader 2>/dev/null
     [ $fpwake = on ] && echo "$LOCKSTART" > "$WAKEMARK"
     fp_watch &
     fp_pid=$!

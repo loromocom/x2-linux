@@ -797,7 +797,7 @@ def rows():
             ("group", "", "Unlocking"),
             ("switch", "fingerprint", "Unlock by fingerprint", "",
              lambda: lockflag("fingerprint"), lambda on: call("x2-lock", "fingerprint", word(on))),
-            ("switch", "fp-wake", "One touch wakes and unlocks", "The reader stays ready while the tablet sleeps",
+            ("switch", "fp-wake", "One touch wakes and unlocks", "The reader stays ready while the tablet sleeps or its display is off",
              lambda: lockflag("fingerprint-wake"), lambda on: call("x2-lock", "fingerprint", "wake-" + word(on))),
             ("button", "passcode", "Tap passcode",
              lambda: "For unlocking without the keyboard: %s" %

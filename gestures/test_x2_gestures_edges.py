@@ -89,6 +89,11 @@ class Edges(unittest.TestCase):
         for h in heights:
             self.at(100, 153 - h)
 
+    def test_wake_presses_a_key_that_does_nothing(self):
+        self.engine.command("wake")
+        self.assertEqual(self.keys.down, ["WakeUp"])
+        self.assertEqual(self.calls, [])
+
     def test_short_swipe_shows_the_panel(self):
         self.up(0, 8, 16)
         self.touch.swiped_up()

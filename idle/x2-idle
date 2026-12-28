@@ -14,6 +14,9 @@
 #   x2-idle off N    used by swayidle after N seconds idle: display off, if
 #                    N seconds is enough for the present power source
 #   x2-idle on       display on
+#   x2-idle wake     used at a touch on the fingerprint reader: display on, as
+#                    if a key had been pressed
+#   x2-idle leave-reader   used by x2-lock, which listens to the reader itself
 #
 # "Display" is every screen that is attached: the built-in one and an external
 # one alike (an external monitor then goes into its own standby).
@@ -23,10 +26,22 @@
 # time that switches the display off is 01:01). Any input switches the display
 # back on.
 #
+# So does a touch on the fingerprint reader (2026-12-28). Its controller only
+# looks for a finger when a program asks it to, and until then only the lock
+# screen and the sleep hook did: with the display off and nothing locked, as on
+# the charger, a touch was not noticed. While the display is off, "x2-idle
+# read" now waits for one. Nothing is locked, so any finger will do, as on the
+# screen. Not with the lid closed, and not while "Unlock by fingerprint" or
+# "One touch wakes and unlocks" is off (x2-lock's switches).
+#
 # Installed as /usr/local/bin/x2-idle by setup-lxqt.sh.
 
 CONF="${X2_IDLE_CONF:-$HOME/.config/lxqt/lxqt-powermanagement.conf}"
 DEFAULT=0       # seconds, if the file or a time is missing: never, as in LXQt
+CTL=/run/x2-gestures/ctl                # x2-gestures presses a key when told "wake"
+SWITCHES=/run/x2-switchd/state          # the lid
+LOCKDIR="${XDG_CONFIG_HOME:-$HOME/.config}/x2-lock"       # x2-lock's switches
+READPID="${XDG_RUNTIME_DIR:-/tmp}/x2-idle-reader.pid"
 
 # Seconds for battery and charger. LXQt writes a time as a Qt "variant":
 # @Variant(\0\0\0\xf\0\0\xea`) is type 15 (a time of day) and four bytes of
@@ -96,7 +111,42 @@ on_charger() {
     return 1
 }
 
+display_off() { wlopm 2>/dev/null | grep -q ' off$'; }
+
+reader_wanted() {
+    command -v fprintd-verify >/dev/null 2>&1 || return 1
+    [ -e "$LOCKDIR/no-fingerprint" ] && return 1
+    [ -e "$LOCKDIR/no-fingerprint-wake" ] && return 1
+    # A lock screen listens to the reader itself, and it takes only one.
+    pgrep -x swaylock >/dev/null 2>&1 && return 1
+    pgrep -x peanutbutter >/dev/null 2>&1 && return 1
+    return 0
+}
+
+leave_reader() { # ends "x2-idle read" and its fprintd-verify, if there is one
+    old=$(cat "$READPID" 2>/dev/null)
+    rm -f "$READPID"
+    case "$old" in ""|*[!0-9]*) return 0 ;; esac
+    [ "$(cat "/proc/$old/comm" 2>/dev/null)" = x2-idle ] || return 0
+    pkill -P "$old" 2>/dev/null
+    kill "$old" 2>/dev/null
+    return 0
+}
+
+touches() { # reads what fprintd-verify says; true if there was a finger
+    none=1
+    while read -r line; do
+        case "$line" in
+        *verify-match*|*verify-no-match*|*verify-retry*|*verify-swipe*|*verify-finger*|*verify-remove*)
+            none=0
+            "$0" wake ;;
+        esac
+    done
+    return $none
+}
+
 case "${1:-}" in
+"") ;;
 times)
     read_times
     exit 0 ;;
@@ -105,10 +155,52 @@ off)
     # reached covers the power source in use now.
     set -- "$2" $(read_times)
     if on_charger; then need=$3; else need=$2; fi
-    [ "${need:-0}" -gt 0 ] && [ "$1" -ge "$need" ] && exec wlopm --off '*'
+    [ "${need:-0}" -gt 0 ] && [ "$1" -ge "$need" ] || exit 0
+    wlopm --off '*'
+    leave_reader
+    if reader_wanted; then
+        "$0" read </dev/null >/dev/null 2>&1 &
+        echo $! > "$READPID"
+    fi
     exit 0 ;;
 on)
-    exec wlopm --on '*' ;;
+    wlopm --on '*'
+    leave_reader
+    exit 0 ;;
+read)
+    # Until "x2-idle on" ends it. A reader that fails at once (none there, no
+    # finger enrolled) is given up after three tries.
+    failed=0
+    while [ $failed -lt 3 ]; do
+        began=$(date +%s)
+        if fprintd-verify 2>&1 | touches; then
+            failed=0
+        else
+            if [ $(( $(date +%s) - began )) -lt 5 ]; then failed=$((failed + 1)); else failed=0; fi
+            sleep 2
+        fi
+    done
+    exit 0 ;;
+wake)
+    grep -qx 'lid=closed' "$SWITCHES" 2>/dev/null && exit 0
+    display_off || exit 0
+    # A key press from x2-gestures counts as input: swayidle runs "x2-idle on",
+    # LXQt undoes its dimming, and all idle times start again.
+    [ -p "$CTL" ] && timeout 1 sh -c 'echo wake > "$1"' sh "$CTL" 2>/dev/null
+    i=0
+    while [ $i -lt 10 ]; do
+        display_off || exit 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    # No key came (the service is not running): the display at least.
+    exec "$0" on ;;
+leave-reader)
+    leave_reader
+    exit 0 ;;
+*)
+    echo "x2-idle: unknown word: $1" >&2
+    exit 2 ;;
 esac
 
 pid=
@@ -117,7 +209,7 @@ stop() {
     pid=
 }
 watch=
-trap 'stop; [ -n "$watch" ] && kill "$watch" 2>/dev/null; exit 0' TERM INT HUP
+trap 'stop; leave_reader; [ -n "$watch" ] && kill "$watch" 2>/dev/null; exit 0' TERM INT HUP
 
 last=
 while :; do
@@ -125,6 +217,7 @@ while :; do
     if [ "$now" != "$last" ]; then
         stop
         wlopm --on '*' 2>/dev/null
+        leave_reader
         set -- $now
         bat=${1:-0}; ac=${2:-0}
         args=

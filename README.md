@@ -104,7 +104,7 @@ Installed and in daily use since 18 December 2026:
 - The screen is dimmed around the launcher and the window switcher; a tap or
   click there closes them and reaches nothing else.
 - Lock screen for keyboard and for touch; the fingerprint reader wakes and
-  unlocks with one touch.
+  unlocks with one touch, and wakes a display that went off when idle.
 - Both cameras (photos, video, calls in Firefox), with modules built for the
   running kernel; to be built again after each kernel update. True colours need
   one more step, with a ChromeOS recovery drive (`camera/README.md`).

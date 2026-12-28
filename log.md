@@ -3167,3 +3167,17 @@ Read only, from `/var/log/x2-sleep.log`.
 - **The owner's tests passed** with the new labwc (running since 22:24Z): a long press on the panel above the keyboard, by finger and pen, and one on a window in the list, whose menu stays open.
 - **Pictures** taken anew (22:35Z to 22:39Z): launcher and window switcher with the dimmed screen; the two of the Updates section differ only in their figures.
 - **Open:** daily use. The build folder on the tablet stays until the distances are settled.
+
+### The fingerprint reader while the display is off (28 Dec, 22:41Z to 22:55Z)
+
+- **Reported:** in tablet mode the reader does not react when the tablet is idle.
+- **Cause:** seen in that state: display off (`wlopm`), nothing locked, no `fprintd-verify`, the reader's controller at `0x0` (looking for nothing). On the charger the display goes off after the time set in LXQt and the tablet neither locks nor sleeps. The controller looks for a finger only when a program asks for it, and only the lock screen (`x2-lock`) and the sleep hook did. In a sleep it worked: `fp_wake=match` at 20:12Z and 22:32Z.
+- **A second gap, read in the code:** with the lock screen up and the display off, a match unlocked, but nothing switched the display on: a touch on the reader is no input to the desktop.
+- **Fix:** `x2-idle` listens to the reader while the display is off (`x2-idle read`, one `fprintd-verify`). Any finger switches the display on, as a touch on the screen does, since nothing is locked. `x2-lock` takes the reader over when it starts, and switches the display on at a match or a wrong finger.
+- **How it is switched on:** a new word, `wake`, on the control pipe of `x2-gestures`, which presses a key that does nothing (`KEY_WAKEUP`). That counts as input, so LXQt's dimming is undone and the idle times start again; `wlopm --on` alone would do neither. If no key comes within a second, `wlopm` does it.
+- **When not:** with the lid closed, as in sleep (W2), and with "Unlock by fingerprint" or "One touch wakes and unlocks" off. The second switch now says "while the tablet sleeps or its display is off".
+- **Checked first:** a `fprintd-verify` that is stopped and followed by another at once: three times, no "busy". That happens only after a sleep, where the hook stops `fprintd` as before.
+- **Tests:** new `idle/test_x2_idle.py`, 17, for both programs, with stand-ins for display and reader; 11 of its checks fail with the programs before. Fifteen deliberate faults, all caught. `gestures/test_x2_gestures_edges.py` 25, the tests of the settings window 124.
+- **Installed 22:48Z:** `x2-idle`, `x2-lock`, `x2-gestures` (restarted), `x2-settings`; in use at once, no new login. Before: `/home/agent/x2-setup/backup/20261228-reader-idle`. On the tablet: `x2-idle wake` switched the display on; two minutes later it went off by itself and the controller stood at `0x40` (matching).
+- **The owner's tests passed**, the log agrees: a touch with the display off and nothing locked (23:10Z), and an enrolled finger with the lock screen up and the display off, which came on and unlocked (23:18Z).
+- **Pictures** taken anew (23:18Z to 23:22Z): only the uptime in the two of the Updates section differs; the Lock tab is in none of them.
