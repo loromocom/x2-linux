@@ -64,8 +64,9 @@ sudo apk add fuzzel
 # instead, through labwc's own build (step 8i) and x2-nightlight.
 sudo apk add network-manager-applet blueman
 # Program menus in the title bar button (step 8e): wlrctl tells x2-appmenu
-# which window has the focus; py3-gobject3 is its D-Bus library.
-sudo apk add wlrctl py3-gobject3
+# which window has the focus; py3-gobject3 is its D-Bus library. py3-cairo
+# draws the battery graph in Tablet settings (step 8j).
+sudo apk add wlrctl py3-gobject3 py3-cairo
 # Removable storage (SD cards, USB sticks): udisks2 mounts them, gvfs shows
 # them in the file manager's side pane with an eject button; exfatprogs
 # checks and formats exFAT (the kernel reads and writes it by itself).
@@ -1784,6 +1785,7 @@ echo "== 8j. settings window: x2-settings (skip with X2_SETTINGS=0)"
 # Off switch:  sudo rm /etc/sudoers.d/50-x2-setting /usr/local/sbin/x2-setting
 #              /usr/local/sbin/x2-sudoless /usr/share/polkit-1/actions/x2.sudoless.policy
 #              /usr/local/bin/x2-settings; rm ~/.local/share/applications/x2.settings.desktop
+#   of the battery graphs only:  sudo rm -r /usr/local/share/x2-battery
 #   of the updates only:  systemctl --user disable --now x2-updates.timer;
 #              sudo rm /usr/local/sbin/x2-update /usr/local/share/x2-patches
 #              /usr/share/polkit-1/actions/x2.update.policy; and the software
@@ -1791,6 +1793,10 @@ echo "== 8j. settings window: x2-settings (skip with X2_SETTINGS=0)"
 if [ "${X2_SETTINGS:-1}" != 0 ]; then
     sudo install -m755 "$here/settings/x2-setting" /usr/local/sbin/x2-setting
     sudo install -m755 "$here/settings/x2-settings" /usr/local/bin/x2-settings
+    # The battery graphs of its tab Power (battery/README.md): two modules that
+    # it loads; without them the tab is as before.
+    sudo install -D -m644 "$here/battery/x2_battery.py" /usr/local/share/x2-battery/x2_battery.py
+    sudo install -D -m644 "$here/battery/x2_battery_chart.py" /usr/local/share/x2-battery/x2_battery_chart.py
     # Sound with the microphone switched off (see settings/x2-pulseaudio):
     # programs start PulseAudio through this wrapper.
     sudo install -m755 "$here/settings/x2-pulseaudio" /usr/local/bin/x2-pulseaudio

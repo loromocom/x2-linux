@@ -51,6 +51,13 @@ CAPSTATE = "/run/x2-charge-cap.state"       # who holds the limit: ec, watcher, 
 UPDATE_STATE = "/var/lib/x2-update/state.json"      # what x2-update found out and did
 if os.environ.get("X2_SETTINGS_TEST") == "updates":  # another one, to see the rows with it
     UPDATE_STATE = os.environ.get("X2_UPDATE_STATE", UPDATE_STATE)
+MADE_UP = os.environ.get("X2_SETTINGS_TEST") == "battery"   # a made-up log and battery, for pictures
+if MADE_UP:
+    SLEEPLOG = os.environ.get("X2_SLEEP_LOG", SLEEPLOG)
+    BAT = os.environ.get("X2_BATTERY_DIR", BAT)
+# The battery graphs' own code (battery/): installed, or beside this file's folder.
+BATTERY_CODE = ("/usr/local/share/x2-battery",
+                os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "battery"))
 UPDATE = "/usr/local/sbin/x2-update"
 UPDATE_LOG = "/var/log/x2-update.log"
 HIB_READY = "/usr/local/sbin/x2-hib-ready"
@@ -354,6 +361,135 @@ def cap_range():
 
 def capped():
     return not os.path.exists(CAPOFF)
+
+
+def battery_code():
+    """The folder with x2_battery.py, or None."""
+    return next((d for d in BATTERY_CODE if os.path.exists(d + "/x2_battery.py")), None)
+
+
+def battery_module(name="x2_battery"):
+    folder = battery_code()
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    return __import__(name)
+
+
+def battery_chart(on_day):
+    """(module, widget) of the graph, or (None, None): it needs cairo for Python,
+    and the window is there for more than this."""
+    try:
+        graph = battery_module("x2_battery_chart")
+        return graph, graph.chart(on_day)
+    except Exception as e:
+        print("x2-settings: no battery graph: %s" % e, file=sys.stderr)
+        return None, None
+
+
+_use = {"stamp": 0, "read": 0, "lines": [], "result": None}
+
+
+def battery_use():
+    """What the graph and the rows under it show: {"found": stretches, "now", "full",
+    "lasts": three texts, "mark": as long as it is the same, the graph looks the same}.
+    Read again only when the sleep log has changed; the stretch that has not ended,
+    every 30 seconds."""
+    b = battery_module()
+    try:
+        st = os.stat(SLEEPLOG)
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        stamp = None
+    if stamp != _use["stamp"]:
+        _use.update(stamp=stamp, lines=b.read_log(SLEEPLOG), result=None)
+    if _use["result"] and time.time() - _use["read"] < 30:
+        return _use["result"]
+    now, here = time.time(), None if MADE_UP else b.running(BAT)
+    found = b.stretches(_use["lines"], here, now)
+    if MADE_UP and found:
+        now = found[-1].end
+    full, limit, e = num(BAT + "/charge_full") / 1000, b.limits(), None
+    if found and full:
+        charge = here["charge"] if here else found[-1].charge1
+        e = b.estimates(found, now, charge, full, cap_range()[1] if capped() else None, limit)
+    lasts = [value for _, value in b.estimate_rows(e, limit)]
+    if e:
+        lasts[1] += ". Hibernated time is not counted"
+    _use.update(read=time.time(), result={
+        "found": found, "now": now, "full": full, "lasts": lasts, "mark": (stamp, int(now / 150))})
+    return _use["result"]
+
+
+def battery_day():
+    """The last 24 hours in a few words; what the graph says while it has nothing to show."""
+    b, use = battery_module(), battery_use()
+    if not use["full"]:
+        return "The battery cannot be read"
+    if not use["found"]:
+        return "Nothing recorded yet"
+    used = sum(s.used or 0 for s in b.clip(use["found"], use["now"] - 86400, use["now"]) if s.kind in b.COUNTED)
+    return "%.0f%% (%.0f mAh) in the last 24 hours" % (used / use["full"] * 100, used)
+
+
+def battery_rows():
+    if not battery_code():
+        return []
+    return [("group", "", "Battery use"),
+            ("battery", "battery-use", "Battery use", battery_day),
+            ("group", "", "How long it lasts"),
+            ("info", "lasts-use", "In use without a pause", lambda: battery_use()["lasts"][0]),
+            ("info", "lasts-mix", "As in the last 7 days", lambda: battery_use()["lasts"][1]),
+            ("info", "lasts-asleep", "Asleep", lambda: battery_use()["lasts"][2])]
+
+
+_lid = {"asked": None, "until": 0, "held": "", "read": 0}
+
+
+def lid_conf():
+    return os.path.join(CONFIG, "lxqt", "lxqt-powermanagement.conf")
+
+
+def lid_sleeps():
+    """Does closing the lid put the tablet to sleep? logind does that, unless a
+    program holds the lid's switch: LXQt's Power Management does while its own
+    lid setting is on, and then nothing happens (log.md, 29 Dec 2026)."""
+    if time.time() < _lid["until"]:         # LXQt follows its file a few seconds later
+        return _lid["asked"]
+    if time.time() - _lid["read"] > 1:      # once for the switch and its note
+        _lid["held"] = out("busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+                           "org.freedesktop.login1.Manager", "BlockInhibited")
+        _lid["read"] = time.time()
+    if _lid["held"]:
+        return "handle-lid-switch" not in _lid["held"]
+    return not re.search(r"^enableLidWatcher=true", read(lid_conf()), re.M)
+
+
+def set_lid_sleeps(on):
+    path, line = lid_conf(), "enableLidWatcher=" + ("false" if on else "true")
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    if re.search(r"^enableLidWatcher=", text, re.M):
+        text = re.sub(r"^enableLidWatcher=.*$", line, text, flags=re.M)
+    elif re.search(r"^\[General\]$", text, re.M):
+        text = re.sub(r"^\[General\]$", "[General]\n" + line, text, count=1, flags=re.M)
+    else:
+        text += "[General]\n" + line + "\n"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "w") as f:
+            f.write(text)
+        os.replace(path + ".new", path)
+    except OSError:
+        return
+    _lid.update(asked=on, until=time.time() + 8)
+
+
+def lid_note():
+    return "Not while an external display is connected" if lid_sleeps() else \
+        "Closing the lid does nothing; the idle time still applies"
 
 
 def cap_note():
@@ -771,11 +907,13 @@ def rows():
             ("info", "battery", "Battery", battery_text),
             ("switch", "charge", "Charge limit %d to %d%%" % (lower, upper), cap_note,
              capped, lambda on: root("charge-cap", word(on))),
+            *battery_rows(),
             ("group", "", "Sleep"),
             ("button", "sleep", "Sleep", "", "Sleep now", lambda: spawn("systemctl", "suspend")),
             ("button", "hibernate", "Hibernate",
              "Saves the session to disk and powers off: no battery used. Waking is a full start with the disk passphrase",
              "Hibernate now", hibernate),
+            ("switch", "lid-sleep", "Sleep when the lid closes", lid_note, lid_sleeps, set_lid_sleeps),
             ("switch", "awake", "No idle sleep for an hour", awake_text, lambda: awake_left() > 0, set_awake),
             ("button", "idle", "Idle times", "Screen off, sleep and dimming when idle", "Open",
              lambda: spawn("lxqt-config-powermanagement")),
@@ -790,7 +928,8 @@ def rows():
             ("group", "", "Past sleeps"),
             ("info", "last-wake", "Last wake", lambda: sleep_log()[1] or "None in the log"),
             ("sleeps", "sleeps", "Sleeps and what each drew",
-             "10 minutes or more, on battery, newest first. A full battery holds 3325 mAh"),
+             lambda: "10 minutes or more, on battery, newest first. A full battery holds %d mAh"
+             % (num(BAT + "/charge_full") // 1000)),
         ]),
         ("Lock", [
             ("button", "lock", "Lock the screen", "", "Lock now", lambda: spawn("x2-lock")),
@@ -879,6 +1018,9 @@ TABS = {
 # The tabs' names in the size of the rows' text (libadwaita draws them at
 # three quarters of it) under pictures a little larger, and the first group as far below the tabs as the
 # tabs are below the title bar (the page's own margin there is 24).
+# The window's edge is a thin line: drawn by the processor, libadwaita's soft
+# shadow was blurred anew at every change in the window, 350 ms each at the
+# desktop's scale, 80 without it (29 Dec 2026).
 CSS = """
 viewswitcher.narrow button.toggle > stack > box.narrow {
     font-size: 1rem;
@@ -888,6 +1030,7 @@ viewswitcher.narrow button.toggle > stack > box.narrow {
 }
 viewswitcher.narrow button.toggle image { -gtk-icon-size: 20px; }
 preferencespage > scrolledwindow > viewport > clamp > box { margin-top: 12px; }
+window.csd, window.csd:backdrop { box-shadow: 0 0 0 1px alpha(black, 0.3); }
 """
 
 
@@ -901,7 +1044,7 @@ def describe(row):
         return "%s: %s" % (title, word(row[4]()))
     if kind == "slider":
         return "%s: %s" % (title, text(row[3]))
-    if kind == "info":
+    if kind in ("info", "battery"):
         return "%s: %s" % (title, row[3]())
     if kind in ("button", "confirm"):
         return "%s [%s]" % (title, row[4])
@@ -924,17 +1067,19 @@ def window():
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gdk, GLib, Gtk
+    from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
     esc = GLib.markup_escape_text
     updaters = []           # each brings one row up to date
     quick = []              # those to run four times a second (the brightness keys move the slider)
+    pages = {}              # tab: (its updaters, its quick ones); only the tab in view is read
+    stack = Adw.ViewStack(vexpand=True)
     ours = [False]          # true while we set the controls, not the user
     touched = [0.0]         # when the user last moved the slider
 
-    def refresh():
+    def refresh(tab=None):
         ours[0] = True
-        for update in updaters:
+        for update in pages[tab or stack.get_visible_child_name()][0]:
             try:
                 update()
             except Exception:       # one row that cannot be read must not stop the rest
@@ -946,7 +1091,7 @@ def window():
 
     def refresh_quick():
         ours[0] = True
-        for update in quick:
+        for update in pages[stack.get_visible_child_name()][1]:
             try:
                 update()
             except Exception:
@@ -1102,6 +1247,89 @@ def window():
     def add_sleeps(group, title, note):
         return add_list(group, title, note,
                         lambda: sleep_rows() or [("No sleep of 10 minutes or more on battery yet", "", "")])
+
+    def add_battery(group, title, words):
+        """The graph (battery/x2_battery_chart.py) under two pairs of buttons: the
+        time it covers and what it shows, with arrows to go back between them."""
+        view, shown = {"view": "24h", "measure": "battery", "back": 0}, {}
+        if MADE_UP:                                     # for pictures: "7d,draw"
+            wanted = os.environ.get("X2_BATTERY_VIEW", "").split(",")
+            view.update(zip(("view", "measure"), [w for w in wanted if w]))
+
+        def pair(key, choices):
+            box, first = Gtk.Box(valign=Gtk.Align.CENTER, css_classes=["linked"]), None
+            for value, label in choices:
+                button = Gtk.ToggleButton(label=label, active=view[key] == value)
+                button.set_group(first)
+                first = first or button
+
+                def chosen(button, value=value):
+                    if button.get_active() and view[key] != value:
+                        view[key] = value
+                        if key == "view":
+                            view["back"] = 0
+                        draw()
+                button.connect("toggled", chosen)
+                box.append(button)
+                shown[value] = button
+            return box
+
+        def arrow(icon, tip, step):
+            button = Gtk.Button(icon_name=icon, tooltip_text=tip, css_classes=["flat"], valign=Gtk.Align.CENTER)
+
+            def pressed(*_):
+                view["back"] += step
+                draw()
+            button.connect("clicked", pressed)
+            return button
+
+        def open_day(day):
+            view["back"] = graph.days_back(day, battery_use()["now"])
+            view["view"] = "24h"
+            shown["24h"].set_active(True)
+            draw()
+
+        def draw():
+            use = battery_use()
+            shown["mark"] = use["mark"]
+            some = bool(use["found"] and use["full"])
+            chart.set_visible(some)
+            nothing.set_visible(not some)
+            nothing.set_label(words())
+            if some:
+                about = chart.plot(view["view"], view["measure"], use["found"], use["now"], use["full"], view["back"])
+                when.set_label(about["title"])
+            older.set_sensitive(some and about["older"])
+            newer.set_sensitive(some and about["newer"])
+
+        def update():
+            if battery_use()["mark"] != shown.get("mark"):
+                draw()
+        graph, chart = battery_chart(open_day)
+        if not chart:
+            row = Adw.ActionRow(title=esc(title))
+            updaters.append(lambda: row.set_subtitle(esc(words())))
+            group.add(row)
+            return row
+        chart.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        point = os.environ.get("X2_BATTERY_POINT")
+        if point and MADE_UP:
+            chart.point(*(float(v) for v in point.split(",")))
+        nothing = Gtk.Label(margin_top=24, margin_bottom=24, css_classes=["dim-label"])
+        when = Gtk.Label(hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        older, newer = arrow("go-previous-symbolic", "Before", 1), arrow("go-next-symbolic", "After", -1)
+        top = Gtk.Box(spacing=6, margin_start=12, margin_end=12, margin_top=12)
+        for part in (pair("view", (("24h", "24 hours"), ("7d", "7 days"))), older, when, newer,
+                     pair("measure", (("battery", "Battery"), ("draw", "Draw")))):
+            top.append(part)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["card"])
+        chart.set_margin_end(6)
+        chart.set_margin_bottom(8)
+        for part in (top, chart, nothing):
+            card.append(part)
+        updaters.append(update)
+        group.add(card)
+        return card
 
     def add_changes(group, title, note, rows_now):
         return add_list(group, title, note, lambda: [(name, what, "") for name, what in rows_now()])
@@ -1355,9 +1583,8 @@ def window():
         # One tab for each group, in a row of their own under the title bar
         # (which stays free to drag the window by). X2_SETTINGS_TAB names the
         # tab to open at ("devices"); otherwise the first.
-        stack = Adw.ViewStack(vexpand=True)
         for name, items in rows():
-            page = Adw.PreferencesPage()
+            page, first, first_quick = Adw.PreferencesPage(), len(updaters), len(quick)
             group = None
             for row in items:
                 kind, args = row[0], row[2:]
@@ -1370,10 +1597,11 @@ def window():
                     add_password(group, row[1], *args)
                     continue
                 made = {"switch": add_switch, "slider": add_slider, "button": add_button, "info": add_info,
-                        "sleeps": add_sleeps, "wifi": add_wifi, "changes": add_changes,
+                        "sleeps": add_sleeps, "battery": add_battery, "wifi": add_wifi, "changes": add_changes,
                         "confirm": add_confirm}[kind](group, *args)
                 if row[1] in WHEN:
                     updaters.append(lambda made=made, when=WHEN[row[1]]: made.set_visible(when()))
+            pages[name.lower()] = updaters[first:], quick[first_quick:]
             stack.add_titled_with_icon(page, name.lower(), name, TABS.get(name, "preferences-system-symbolic"))
         wanted = os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else "")
         if wanted and stack.get_child_by_name(wanted):
@@ -1386,7 +1614,13 @@ def window():
         box.append(stack)
         win.set_content(box)
         refresh()
-        # Keep the rows true while the window is in front; idle otherwise.
+        # The other tabs once, when the window is up, so that none is empty when
+        # it comes into view; Power reads the sleep log and waits for that.
+        for name in pages:
+            if name not in ("power", stack.get_visible_child_name()):
+                GLib.idle_add(lambda name=name: refresh(name) and False)
+        stack.connect("notify::visible-child", lambda *_: GLib.idle_add(lambda: refresh() and False))
+        # Keep the rows in view true while the window is in front; idle otherwise.
         GLib.timeout_add_seconds(5, lambda: (win.is_active() and refresh()) or True)
         GLib.timeout_add(250, lambda: (win.is_active() and refresh_quick()) or True)
         win.connect("notify::is-active", lambda *_: win.is_active() and refresh())

@@ -99,6 +99,9 @@ commands run, output that mattered, decisions made.
   then `X2_HOST=agent@<tablet> sh screenshots/take.sh`, look at each changed
   picture and commit them with the change. Never by hand, never from the owner's
   desktop. A new visible part of the desktop gets a line in `desk.sh`.
+- Battery figures (draw, capacity) go to `battery/README.md` with their date and
+  how they were measured; `log.md` keeps what was changed and why. Never the
+  days of real use, in text or in a picture: `battery/example.log` is made up.
 - BusyBox userland: `pgrep -c` is unsupported, `command -v a b` prints only
   the first, and `top` counts page cache as used memory (use `free -m`).
 

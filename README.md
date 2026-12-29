@@ -82,6 +82,13 @@ same for Qt and GTK programs.
   <img src="screenshots/updates-light.jpg" alt="Tablet settings, Help tab with updates (made up)">
 </picture><br>System updates, in Tablet settings</td>
 </tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/battery-dark.jpg">
+  <img src="screenshots/battery-light.jpg" alt="Tablet settings, Power tab with the battery graph (made-up days)">
+</picture><br>Where the battery went, in Tablet settings (made-up days)</td>
+<td width="50%"></td>
+</tr>
 </table>
 
 <img src="screenshots/portrait-dark.jpg" alt="Portrait, dark" width="49%"> <img src="screenshots/portrait-light.jpg" alt="Portrait, light" width="49%">
@@ -133,6 +140,7 @@ few days behind.
 | `labwc/` | Own build of labwc: patches for cancelled touches, dragging by touch, windows that stay on the screen when it turns, swipes from the screen's edges, four fingers on the screen, a dimmed screen around the launcher and the window switcher, long presses on the panel, the pointer of a VNC viewer, and a display colour matrix in wlroots. |
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them; system updates (`x2-update`), with tests. |
+| `battery/` | Where the battery goes: the analysis and the graphs in Tablet settings, how it is measured, and this tablet's reference figures; with tests. |
 | `gestures/` | Tests for the edge swipes and the four-finger gestures in `x2-gestures`; the program itself is in `setup-hardware.sh`, step 9. |
 | `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
 | `camera/` | The two cameras: build script for the kernel modules, the module that adds the camera nodes, the loader. |

@@ -379,8 +379,8 @@ sudo chmod 644 /var/log/x2-sleep.log
 sudo tee /usr/local/sbin/x2-awake-log >/dev/null <<'X2AWAKE'
 #!/bin/sh
 # Software side of the power log: what ran while the tablet was awake.
-# "snap" (after a resume, and at boot) keeps counters; "report" (before a
-# sleep) writes what moved since then to /var/log/x2-sleep.log:
+# "snap" (after a resume) keeps counters; "report" (before a sleep) writes what
+# moved since then to /var/log/x2-sleep.log:
 #   awake      length, battery used, average current, how busy the CPUs were
 #              and how deep they slept (wfi = clock stopped, core = core
 #              powered down, rail = its supply off too, cluster = all cores
@@ -394,6 +394,9 @@ sudo tee /usr/local/sbin/x2-awake-log >/dev/null <<'X2AWAKE'
 # once more for the first of its two values: LXQt dims an idle screen to 16,
 # and right after the wake it is often still dimmed. What happens to it in
 # between is not seen, and a sleep that began with the tablet idle ends in 16.
+# "start" and "stop" (from x2-awake-log.service) are for the battery graphs in
+# Tablet settings: a line with the battery's charge, and the counters as at a
+# wake and a sleep. Without them the time around a restart has no details.
 # It runs only at these moments, so it costs nothing in between. A
 # program that ended before the report is not counted; "listed" in the
 # awake line shows how much of the busy time the still-running ones explain.
@@ -421,11 +424,12 @@ snap() {
                 close(c); gsub(/ /, "_", n); sub(/\/.*/, "", n)
                 print "P", pid, n, run[pid], sl[pid] } }'
 }
-case "$1" in
-snap) snap > "$S.new" 2>/dev/null && mv "$S.new" "$S" ;;
-light) [ -r "$S" ] && light >> "$S" ;;
-report)
-    [ -r "$S" ] || exit 0
+keep() { snap > "$S.new" 2>/dev/null && mv "$S.new" "$S"; }
+line() { # start | stop
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1 charge_now_uAh=$(cat $B/charge_now 2>/dev/null) status=$(cat $B/status 2>/dev/null)" >> "$L"
+}
+report() {
+    [ -r "$S" ] || return 0
     snap > "$S.now" 2>/dev/null
     vnc=off; pgrep -x wayvnc >/dev/null 2>&1 && vnc=on
     night=off; pgrep -x x2-nightlight >/dev/null 2>&1 && night=on
@@ -468,11 +472,38 @@ report)
             printf "%s awake-wake%s\n", ts, top(wk, secs, "/s", "%.1f")
             printf "%s awake-irq%s\n", ts, top(q, secs, "/s", "%.1f")
         }' "$S" "$S.now" >> "$L"
-    rm -f "$S.now" ;;
+    rm -f "$S.now"
+}
+case "$1" in
+snap) keep ;;
+light) [ -r "$S" ] && light >> "$S" ;;
+report) report ;;
+start) # The battery may show a little after the start of the system.
+    i=0; while [ $i -lt 10 ] && [ ! -r $B/charge_now ]; do sleep 1; i=$((i + 1)); done
+    line start; keep ;;
+stop) report; line stop ;;
 esac
 exit 0
 X2AWAKE
 sudo chmod 755 /usr/local/sbin/x2-awake-log
+# Nothing stays running: systemd calls it once at the start and once at the
+# shutdown. Not started here, in the middle of a session: its line would say
+# that the tablet has just been switched on. It begins with the next restart.
+sudo tee /etc/systemd/system/x2-awake-log.service >/dev/null <<'EOF'
+[Unit]
+Description=Start and shutdown in the battery log (x2-awake-log)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/x2-awake-log start
+ExecStop=/usr/local/sbin/x2-awake-log stop
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable x2-awake-log.service
 
 echo "== 4. keyboard cover: allow USB power saving"
 # The cover (Google Inc. Hammer, 18d1:504c) defaults to power/control=on and then
@@ -526,6 +557,8 @@ if apk info -e .x2-ectool-build >/dev/null 2>&1; then sudo apk del .x2-ectool-bu
 #   x2-charge-cap status   show who holds the cap, and the EC's setting
 #   x2-charge-cap off      charge to 100% (until "on" or the next boot)
 #   x2-charge-cap on       back to the cap
+# The watcher also notes in the sleep log when the charger comes and goes (up to
+# POLL seconds late), for the battery graphs in Tablet settings.
 # Tests: charge-cap/test_x2_charge_cap.py
 sudo tee /usr/local/sbin/x2-charge-cap >/dev/null <<'EOF'
 #!/bin/sh
@@ -541,6 +574,7 @@ FLAG=/run/x2-charge-cap.off
 # limit), watcher (this program, while the tablet is awake), failed (the EC
 # refuses). No file: nobody.
 STATE=/run/x2-charge-cap.state
+LOG=/var/log/x2-sleep.log
 
 apply() { # Set the EC sustainer and read it back. Fails at once if this EC has none.
     # Two reasons to retry: /dev/cros_ec can appear a little after boot, and this
@@ -564,6 +598,11 @@ on_ac() {
         [ "$(cat "$f" 2>/dev/null)" = 1 ] && return 0
     done
     return 1
+}
+note() { # on | off: a line for the battery graphs when that has changed
+    [ "$noted" = "$1" ] && return
+    noted=$1
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) charger $1 charge_now_uAh=$(cat $B/charge_now 2>/dev/null) status=$(cat $B/status 2>/dev/null)" 2>/dev/null >> $LOG
 }
 hold() { # For a time without the watcher: on the charger, from LOWER on, charge no further.
     [ ! -e $FLAG ] && on_ac && [ "$(cat $B/capacity)" -ge "$LOWER" ] && $E chargecontrol idle >/dev/null 2>&1
@@ -600,13 +639,15 @@ case "${1:-status}" in
         hold || $E chargecontrol normal >/dev/null 2>&1
         exit 0 ;;
     watch)
-        mode=none; n=0; state=none
+        mode=none; n=0; state=none; noted=none
         if apply; then kind=ec; mode=cap; else kind=watcher; fi
         setstate $kind
         while :; do
             cap=$(cat $B/capacity); st=$(cat $B/status)
+            if on_ac; then ac=on; else ac=off; fi
+            note $ac
             if [ -e $FLAG ]; then want=off
-            elif ! on_ac; then want=cap
+            elif [ $ac = off ]; then want=cap
             elif [ "$mode" = idle ]; then
                 # Holding. Go back to charging only if the level has fallen below the band.
                 if [ "$cap" -lt "$LOWER" ]; then want=cap; else want=idle; fi
@@ -667,9 +708,10 @@ echo "== 6. lid switch bridge (x2-switchd)"
 # lid state as a virtual input device, which logind and the desktop then treat
 # as a normal lid switch. It also writes /run/x2-switchd/state for the session
 # helper x2-tabletmode (on-screen keyboard; installed by setup-lxqt.sh).
-# Two more jobs ride along because this service is always running: it shows
-# Caps Lock on the charging light (the cover has no light for it), and it
-# switches the cover's keys and trackpad off while the cover is closed.
+# Three more jobs ride along because this service is always running: it shows
+# Caps Lock on the charging light (the cover has no light for it), it switches
+# the cover's keys and trackpad off while the cover is closed, and it notes the
+# lid in the sleep log, for the battery graphs in Tablet settings.
 sudo tee /usr/local/sbin/x2-switchd >/dev/null <<'EOF'
 #!/usr/bin/python3
 """x2-switchd: publish the Chromebook EC's lid switch as a Linux input device.
@@ -689,6 +731,8 @@ import sys
 import time
 
 STATE_DIR = "/run/x2-switchd"
+LOG = "/var/log/x2-sleep.log"
+BATTERY = "/sys/class/power_supply/sbs-12-000b"
 POLL = 1.0            # seconds between EC queries
 STABLE = 2            # identical readings needed before a change is published
 
@@ -739,6 +783,42 @@ def write_state(sw):
         f.write(text)
     os.chmod(tmp, 0o644)
     os.replace(tmp, STATE_DIR + "/state")
+
+
+def read_line(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def external_display():
+    """Is a display connected besides the tablet's own?"""
+    return any("-eDP-" not in path and read_line(path) == "connected"
+               for path in glob.glob("/sys/class/drm/card*-*/status"))
+
+
+class LidLog:
+    """A line in the sleep log when the lid closes or opens, and when a display
+    comes or goes while it is closed: then the tablet stays awake on purpose."""
+    def __init__(self):
+        self.last = None
+
+    def note(self, closed):
+        if self.last and not closed and not self.last[0]:
+            return               # open as before: the display does not matter
+        now = (bool(closed), external_display())
+        if now == self.last:
+            return
+        self.last = now
+        try:
+            with open(LOG, "a") as f:
+                f.write("%s lid %s display=%s charge_now_uAh=%s status=%s\n" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "closed" if now[0] else "open",
+                    "yes" if now[1] else "no", read_line(BATTERY + "/charge_now"), read_line(BATTERY + "/status")))
+        except OSError as e:
+            print("sleep log: %s" % e, flush=True)
 
 
 def make_device():
@@ -870,6 +950,7 @@ def main():
     published = None         # last lid value sent (1 = closed)
     last, count = None, 0
     caps = CapsLight()
+    lid = LidLog()
     while True:
         try:
             sw = read_switches(ec)
@@ -886,11 +967,13 @@ def main():
             write_state(sw)
             closed = 0 if sw & LID_OPEN else 1
             if closed != published:
+                lid.note(closed)     # first: the sleep may begin at once
                 emit(ui, SW_LID, closed)
                 published = closed
                 quiet_cover(closed)
         if published == 1:
             quiet_cover(True)    # also a cover that was just put back on
+            lid.note(True)       # also a display that has come or gone
         caps.wait(POLL)
 
 

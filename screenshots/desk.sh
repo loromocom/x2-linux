@@ -24,6 +24,14 @@ if [ -z "$X2_INSIDE" ]; then
     P=$H/.config/lxqt/panel.conf
     sed -i -e "s|/home/user/|$H/|" -e 's|^screen-name=.*|screen-name=HEADLESS-1|' -e 's|^hidable=.*|hidable=false|' \
         -e '/^\[worldclock\]/a formatType=custom\ncustomFormat="'"'10:24'"'"' "$P"
+    # And the same quick launch at every run, whatever is in the owner's.
+    sed -i -e '/^\[quicklaunch\]/,/^\[/{/^apps/d}' "$P"
+    n=0
+    for d in /usr/share/applications/qterminal /usr/share/applications/pcmanfm-qt /usr/share/applications/firefox \
+             "$H/.local/share/applications/x2.settings" "$H/.local/share/applications/x2-vnc"; do
+        n=$((n + 1)); sed -i "/^\[quicklaunch\]/a apps\\\\$n\\\\desktop=$d.desktop" "$P"
+    done
+    sed -i "/^\[quicklaunch\]/a apps\\\\size=$n" "$P"
     # No hidden files, and no question for the passphrase of a card in the slot.
     sed -i -e 's/^ShowHidden=.*/ShowHidden=false/' -e 's/^MountOnStartup=.*/MountOnStartup=false/' \
         -e 's/^MountRemovable=.*/MountRemovable=false/' -e 's/^AutoRun=.*/AutoRun=false/' \
@@ -73,7 +81,7 @@ EOF
         timeout 170 dbus-run-session -- labwc -C "$H/.config/labwc" -s "sh $B/desk.sh" >"$B/labwc.log" 2>&1
     n=$(ls "$B/shots/"*-"$look.png" 2>/dev/null | wc -l)
     echo "$look: $n pictures"
-    [ "$n" -eq 14 ]
+    [ "$n" -eq 15 ]
     exit
 fi
 
@@ -99,7 +107,7 @@ shot desktop 6
 # The start menu, by its button in the corner.
 python3 -B "$B/ptr.py" click 22 865
 shot start-menu 2
-python3 -B "$B/ptr.py" click 1000 200; sleep 0.5      # beside it: closes the menu
+python3 -B "$B/ptr.py" click 1150 200; sleep 0.5      # beside it, and beside the windows: closes the menu
 
 # The launcher, which takes the menu's place without the keyboard cover.
 fuzzel & pop=$!
@@ -122,6 +130,17 @@ cat > "$B/updates.json" <<EOF2
 EOF2
 X2_SETTINGS_TEST=updates X2_UPDATE_STATE="$B/updates.json" X2_SETTINGS_TAB=help x2-settings &
 shot updates 6
+wlrctl toplevel close app_id:x2.settings; sleep 1
+
+# And at Power, with a made-up log (battery/example.log) and battery, and the
+# readout of one part of the graph.
+mkdir -p "$B/battery"
+for f in charge_full:3400000 charge_now:2217000 capacity:65 current_now:-214000 status:Discharging; do
+    echo "${f#*:}" > "$B/battery/${f%%:*}"
+done
+TZ=UTC X2_SETTINGS_TEST=battery X2_SLEEP_LOG="$B/example.log" X2_BATTERY_DIR="$B/battery" X2_BATTERY_POINT=0.67,0.45 \
+    X2_SETTINGS_TAB=power x2-settings &
+shot battery 6
 wlrctl toplevel close app_id:x2.settings; sleep 1
 
 # The software manager, at its first page, with nothing clicked and no updates
