@@ -1148,6 +1148,7 @@ LONG_MM = 25.0        # this far up from where the finger landed, the swipe that
                       # showed the panel opens the window switcher
 TAP_MM, TAP_S = 4.0, 0.5   # a tap moves and lasts less than this
 LAUNCHER = "fuzzel"   # process name of the launcher that x2-launcher starts
+QUICK = "x2-quick"    # ... and of the quick panel (quick/ in the repository)
 LEAVE = "lxqt-leave"  # process name of the power menu
 LEAVE_TITLE = "Leave" # its window title (its questions have other titles)
 HOLD_TOUCH = 0.7      # seconds a finger must stay still for a right-click
@@ -1404,8 +1405,11 @@ def labwc_closes_launcher():
 
 def pressed_on(h, told):
     """What the hold h is on: "panel", "list" (the windows of one of its buttons),
-    "keyboard" or "other". told: the last word of labwc about a finger or the pen
-    that came down, and when it came."""
+    "keyboard", "quick" (the quick panel, or beside it while it is open) or "other".
+    told: the last word of labwc about a finger or the pen that came down, and when
+    it came."""
+    if quick_pids():
+        return "quick"
     place, when = told
     if place and when > h.since - 0.3:
         # A hidden panel leaves a strip at the edge.
@@ -1469,6 +1473,18 @@ def launcher_pids():
     # went away again at once, every other time or so). 0.4 s and not more:
     # with 1 s, a tap outside soon after opening was ignored.
     return pids_of(LAUNCHER, 0.4)
+
+
+def quick_pids():
+    return pids_of(QUICK)
+
+
+def end(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
 
 
 class Keyboard:
@@ -1604,32 +1620,24 @@ class Engine:
             self.close(False)
 
     def back(self):
-        """A swipe in from a side: the Back key. The switcher and the launcher
-        are closed by it instead, as by a tap outside."""
+        """A swipe in from a side: the Back key. The switcher, the launcher and
+        the quick panel are closed by it instead, as by a tap outside."""
         if self.alt:
             self.close(False)
             log("back: switcher closed")
             return
-        pids = launcher_pids()
-        for pid in pids:
-            try:
-                os.kill(pid, 15)
-            except OSError:
-                pass
-        if pids:
-            log("back: launcher closed")
+        launcher, quick = launcher_pids(), quick_pids()
+        end(launcher + quick)
+        if launcher or quick:
+            log("back: %s closed" % ("launcher" if launcher else "quick panel"))
         else:
             self.tap(KEY_BACK)
             log("back")
 
     def make_room(self):
         """Before the switcher opens: away with the on-screen keyboard (see
-        Touch.frame()) and the launcher."""
-        for pid in launcher_pids():
-            try:
-                os.kill(pid, 15)
-            except OSError:
-                pass
+        Touch.frame()), the launcher and the quick panel."""
+        end(launcher_pids() + quick_pids())
         if osk_visible():
             osk_hide()
             time.sleep(0.2)
@@ -2373,7 +2381,10 @@ def main():
                 h.fired = True
                 app = front_app()
                 place = pressed_on(h, told)
-                if place == "list" and h.kind == "pen":
+                if place == "quick":
+                    # Its tiles have a long press of their own.
+                    log(f"long press ({h.kind}) in the quick panel: left alone")
+                elif place == "list" and h.kind == "pen":
                     # The menu opens under the pen, with "Close" there, and
                     # lifting it is a click. (labwc keeps a finger from it.)
                     log("long press (pen) on a list of windows: left alone")

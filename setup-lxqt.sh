@@ -851,8 +851,9 @@ sudo tee /usr/local/bin/x2-brightness >/dev/null <<'EOF'
 #!/bin/sh
 # x2-brightness: step the backlight along a ladder, with a limit.
 #   x2-brightness up|down        one step (the brightness keys)
-#   x2-brightness sun on|off     on: lift the limit and go to full; off: back
-#                                within the limit; "sun" alone prints it
+#   x2-brightness sun on|off     on: lift the limit and go to full; off: back to
+#                                the level before, or to the one chosen since if
+#                                that is within the limit; "sun" alone prints it
 # The backlight's scale is perceptual (/sys/class/backlight/backlight/scale
 # reads "non-linear"): equal steps in the value look like equal steps, while
 # the power rises faster and faster. Measured 2026-12-18, idle on battery, in
@@ -864,14 +865,19 @@ sudo tee /usr/local/bin/x2-brightness >/dev/null <<'EOF'
 # slider that sets the level directly, within the same limit).
 # Written by setup-lxqt.sh. Needs write access to the backlight (group video).
 D=/sys/class/backlight/backlight
-SUN="${XDG_RUNTIME_DIR:-/tmp}/x2-sun"
+SUN="${XDG_RUNTIME_DIR:-/tmp}/x2-sun"       # there: it is on; in it: the level before
 max=$(cat $D/max_brightness); cur=$(cat $D/brightness)
 if [ "$1" = sun ]; then
     case "$2" in
-        on)  : > "$SUN"; echo $max > $D/brightness ;;
-        off) rm -f "$SUN"
-             cap=$(( 1200 * max / 1600 ))
-             [ "$cur" -gt "$cap" ] && echo $cap > $D/brightness ;;
+        on)  [ -e "$SUN" ] || echo "$cur" > "$SUN"
+             echo $max > $D/brightness ;;
+        off) cap=$(( 1200 * max / 1600 ))
+             before=$(cat "$SUN" 2>/dev/null)
+             rm -f "$SUN"
+             case "$before" in ''|*[!0-9]*) before=$cap ;; esac
+             [ "$before" -gt "$cap" ] && before=$cap
+             [ "$before" -lt 1 ] && before=1         # not back to a dark screen
+             [ "$cur" -gt "$cap" ] && echo "$before" > $D/brightness ;;
         *)   [ -e "$SUN" ] && echo on || echo off ;;
     esac
     exit 0
@@ -1691,7 +1697,8 @@ echo "== 8g. panel as a shelf (skip with X2_SHELF=0)"
 # lxqt-panel, restyled: task buttons are icons only and grouped by program,
 # with a line under running programs; flat look in the title bars' greys
 # (own LXQt theme x2-dark). In tablet mode also a button for the on-screen
-# keyboard (x2-osk). All of it is settings: panel/x2-shelf.py.
+# keyboard (x2-osk), and one for the quick panel (step 8n). All of it is
+# settings: panel/x2-shelf.py.
 # To change things by hand: right-click or long-press the panel, "Configure
 # Panel"; each part of the panel has its own "Configure ..." entry.
 # Back to the old panel: copy panel.conf.x2-before-shelf and
@@ -1922,6 +1929,27 @@ EOF
 else
     echo "   skipped"
     systemctl --user disable --now x2-panel-check.service 2>/dev/null || true
+fi
+
+echo "== 8n. the quick panel: tiles and sliders behind a button in the panel (skip with X2_QUICK=0)"
+# x2-quick (quick/, with its README.md): a window that the button beside the volume
+# opens (step 8g adds the button); the switches in it are those of x2-settings
+# (step 8j). Nothing of it runs while it is closed. Built once, with about 100
+# temporary packages (600 MB) and gtk4-layer-shell, which stays (137 KiB);
+# X2_QUICK_REBUILD=1 builds it again. If GTK is updated to a new major version,
+# build it again too.
+# To take it out: right-click the button, "Remove"; sudo rm /usr/local/bin/x2-quick
+# /usr/local/libexec/x2-quick-child; sudo apk del gtk4-layer-shell; and X2_QUICK=0
+# from then on.
+if [ "${X2_QUICK:-1}" != 0 ] && [ -e "$here/quick/build-x2-quick.sh" ]; then
+    if [ ! -e /usr/local/bin/x2-quick ] || [ "${X2_QUICK_REBUILD:-0}" = 1 ]; then
+        sh "$here/quick/build-x2-quick.sh" || echo "   the quick panel was NOT built; its button does nothing. Again: sh quick/build-x2-quick.sh" >&2
+    fi
+    # x2-settings once more, under a name of its own: x2-launch-notify (step 8f) takes
+    # a start of the other for an opening of Tablet settings. Always the same file.
+    sudo install -D -m755 "$here/settings/x2-settings" /usr/local/libexec/x2-quick-child
+else
+    echo "   skipped"
 fi
 
 echo "== 9. make it the session tinydm starts at boot"

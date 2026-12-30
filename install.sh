@@ -80,8 +80,8 @@ else
 fi
 
 missing=
-for f in setup-hardware.sh setup-lxqt.sh appmenu camera fingerprint hibernate idle labwc \
-        launch-notify look mdview nightlight panel settings squeekboard vnc; do
+for f in setup-hardware.sh setup-lxqt.sh appmenu battery camera fingerprint hibernate idle labwc \
+        launch-notify look mdview nightlight panel quick settings squeekboard vnc; do
     [ -e "$HERE/$f" ] || missing="$missing $f"
 done
 [ -z "$missing" ] || no "not beside this script (take the whole repository):$missing"

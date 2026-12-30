@@ -81,7 +81,7 @@ EOF
         timeout 170 dbus-run-session -- labwc -C "$H/.config/labwc" -s "sh $B/desk.sh" >"$B/labwc.log" 2>&1
     n=$(ls "$B/shots/"*-"$look.png" 2>/dev/null | wc -l)
     echo "$look: $n pictures"
-    [ "$n" -eq 15 ]
+    [ "$n" -eq 16 ]
     exit
 fi
 
@@ -113,6 +113,14 @@ python3 -B "$B/ptr.py" click 1150 200; sleep 0.5      # beside it, and beside th
 fuzzel & pop=$!
 shot launcher 2
 kill $pop; sleep 0.5
+
+# The quick panel, with made-up states: its stand-in takes the place of x2-settings,
+# so nothing real is read or switched. A second start closes it.
+export X2_QUICK_HELPER="exec python3 -IS $B/stand-in.py"
+x2-quick
+shot quick 2
+x2-quick; sleep 0.5
+unset X2_QUICK_HELPER
 
 # Tablet settings, at its first tab.
 X2_SETTINGS_TAB=screen x2-settings &

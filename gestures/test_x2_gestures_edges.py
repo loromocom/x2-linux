@@ -46,7 +46,7 @@ class Edges(unittest.TestCase):
     def setUp(self):
         self.g = g = load()
         self.calls = []
-        self.ours, self.hidden, self.osk, self.launcher = True, True, False, []
+        self.ours, self.hidden, self.osk, self.launcher, self.quick = True, True, False, [], []
         self.closes = True
         g.log = lambda msg: None
         g.time.sleep, self.sleep = (lambda s: None), g.time.sleep
@@ -57,6 +57,7 @@ class Edges(unittest.TestCase):
         g.osk_hide = lambda: self.calls.append("keyboard away")
         g.panel_reveal = self.reveal
         g.launcher_pids = lambda: self.launcher
+        g.quick_pids = lambda: self.quick
         g.pids_of = lambda *a: []
         g.os.kill, self.kill = (lambda pid, sig: self.calls.append(f"kill {pid}")), g.os.kill
         self.keys = Keys(g.NAMES)
@@ -173,6 +174,12 @@ class Edges(unittest.TestCase):
         self.assertEqual(self.calls, ["kill 42"])
         self.assertEqual(self.keys.down, [])
 
+    def test_back_closes_the_quick_panel_instead(self):
+        self.quick = [43]
+        self.engine.back()
+        self.assertEqual(self.calls, ["kill 43"])
+        self.assertEqual(self.keys.down, [])
+
     def test_with_the_packaged_labwc_as_before(self):
         self.ours = False
         self.up(0, 16, 70)
@@ -202,6 +209,23 @@ class Edges(unittest.TestCase):
         self.engine.command("fingers-together")
         self.assertEqual(self.calls, ["kill 42", "keyboard away"])
         self.assertTrue(self.engine.alt)
+
+    def test_the_quick_panel_goes_before_the_switcher_comes(self):
+        for swipe in "fingers-together", "fingers-up":
+            with self.subTest(swipe):
+                self.calls.clear()
+                self.quick = [43]
+                self.engine.command(swipe)
+                self.assertEqual(self.calls, ["kill 43"])
+                self.assertTrue(self.engine.alt)
+                self.engine.close(False)
+
+    def test_a_tap_in_the_quick_panel_is_its_own_business(self):
+        self.quick = [43]
+        for closes in True, False:              # our labwc and the packaged one
+            self.closes = closes
+            self.engine.tapped("touch", 80)
+            self.assertEqual(self.calls, [])
 
     def test_four_fingers_up_shows_both_desktops(self):
         self.osk = True
@@ -272,6 +296,20 @@ class Edges(unittest.TestCase):
         self.closes = False                       # the packaged one
         self.engine.tapped("touch", 80)
         self.assertEqual(self.calls, ["kill 42"])
+
+    def test_a_long_press_while_the_quick_panel_is_open(self):
+        """It has a long press of its own: no right-click, to nothing underneath either"""
+        class Held:
+            since = 100.0
+            kind = "touch"
+
+            def from_bottom(self):
+                return 80
+        self.quick = [43]
+        for told in ("panel", 100.0), ("other", 100.0), ("", 0.0):
+            self.assertEqual(self.g.pressed_on(Held(), told), "quick")
+        self.quick = []
+        self.assertEqual(self.g.pressed_on(Held(), ("other", 100.0)), "other")
 
     def test_what_a_long_press_is_on(self):
         g = self.g

@@ -9,7 +9,10 @@ already installed); nothing runs once it is closed.
 
   x2-settings           open the window (a second call brings it to the front)
   x2-settings show      print every row with its state
+  x2-settings tab NAME  open it at a tab (screen, power, lock, devices, setup, help),
+                        also when it is open already
   x2-settings do ID     flip the switch ID, or press the button ID; print it
+  x2-settings panel     what stands behind the quick panel (x2-quick starts it)
   x2-settings remind    look for system updates; a notification if there are any
                         (weekly, x2-updates.timer)
 
@@ -23,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
@@ -529,6 +533,13 @@ def set_awake(on):
         os.unlink(AWAKE)
 
 
+def sleep_now():
+    """"No idle sleep" would hold it back: the wish to sleep is the newer one."""
+    if awake_left():
+        set_awake(False)
+    spawn("systemctl", "suspend")
+
+
 def awake_text():
     left = awake_left()
     return "%d min left" % (left // 60 + 1) if left else "The tablet stays awake when idle; the lid still sleeps it"
@@ -909,7 +920,7 @@ def rows():
              capped, lambda on: root("charge-cap", word(on))),
             *battery_rows(),
             ("group", "", "Sleep"),
-            ("button", "sleep", "Sleep", "", "Sleep now", lambda: spawn("systemctl", "suspend")),
+            ("button", "sleep", "Sleep", "", "Sleep now", sleep_now),
             ("button", "hibernate", "Hibernate",
              "Saves the session to disk and powers off: no battery used. Waking is a full start with the disk passphrase",
              "Hibernate now", hibernate),
@@ -1015,6 +1026,210 @@ TABS = {
     "Help": "help-about-symbolic",                # troubleshooting
 }
 
+# ---- the quick panel ------------------------------------------------------
+# x2-quick (quick/) is a window and nothing else. This stands behind it: it works
+# the switches above, and says what they are. One line each way for each thing;
+# quick/README.md lists them.
+
+PANEL = (               # ID, its word, the tab with more about it
+    ("wifi", "Wi-Fi", "devices"), ("bluetooth", "Bluetooth", "devices"), ("mic", "Microphone", "devices"),
+    ("night", "Night", "screen"), ("dark", "Dark", "screen"), ("sun", "Sun", "screen"),
+    ("rotation", "Rotation", "screen"), ("awake", "Awake", "power"), ("vnc", "Sharing", "setup"))
+PANEL_LEVELS, PANEL_TILES = 0.25, 5     # seconds from one look to the next: sliders, tiles
+SINK = "@DEFAULT_SINK@"
+
+
+def switches():
+    """{ID: (get, set)} of the panel's tiles: the rows' own."""
+    wanted = {t[0] for t in PANEL}
+    return {r[1]: (r[4], r[5]) for _, items in rows() for r in items if r[0] == "switch" and r[1] in wanted}
+
+
+def volume():
+    """Percent; None while the sound server cannot be asked."""
+    m = re.search(r"(\d+)%", out("pactl", "get-sink-volume", SINK))
+    return int(m[1]) if m else None
+
+
+def set_volume(percent):
+    call("pactl", "set-sink-volume", SINK, "%d%%" % max(0, min(100, percent)))
+
+
+def muted():
+    return "yes" in out("pactl", "get-sink-mute", SINK)
+
+
+def set_muted(on):
+    call("pactl", "set-sink-mute", SINK, "1" if on else "0")
+
+
+def battery_words(hours=True):
+    """"79%, 11 h": the charge, and how long it lasts in use."""
+    percent, status = read(BAT + "/capacity"), read(BAT + "/status")
+    if not percent:
+        return "Battery"
+    more = ""
+    if status == "Charging":
+        more = "charging"
+    elif status == "Discharging" and hours:
+        try:
+            lasts = re.match(r"(\d+ \w+) now", battery_use()["lasts"][0])
+            more = lasts[1] if lasts else ""
+        except Exception:               # no log, or not the module: the charge is enough
+            pass
+    return percent + "%" + (", " + more if more else "")
+
+
+def open_tab(name):
+    spawn("x2-settings", "tab", name)
+
+
+def panel_lines():
+    """The lines from the window, for this program alone: what it starts gets
+    /dev/null as its input, or it could read a tap."""
+    lines = os.fdopen(os.dup(0))        # dup() is not handed on to other programs
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    return lines
+
+
+def panel(lines, write):
+    """LINES come from the window until it is gone; write() takes one for it. A switch
+    that is at work when the window goes is still finished."""
+    table, words, tabs = switches(), {t[0]: t[1] for t in PANEL}, {t[0]: t[2] for t in PANEL}
+    guard, gone = threading.RLock(), threading.Event()
+    sound = threading.Lock()            # the microphone's switch starts the sound server again
+    said, wishes, turns, workers = {}, {}, dict.fromkeys(words, 0), []
+    moved = dict.fromkeys(("brightness", "volume", "mute"), 0.0)
+
+    def say(part, line):
+        """Only what is new"""
+        with guard:
+            if said.get(part) != line:
+                said[part] = line
+                try:
+                    write(line)
+                except OSError:
+                    pass
+
+    def tile(ident, answer=False):
+        """Reads a switch and says what it is. True or False; None, and nothing is
+        said, if it was tapped or switched meanwhile: what was read is old then."""
+        turn = turns[ident]
+        try:
+            on = bool(table[ident][0]())
+        except Exception:
+            on = False
+        label = words[ident]
+        if ident == "awake" and on:
+            label = "%d min" % (awake_left() // 60 + 1)
+        with guard:
+            if turns[ident] == turn and ident not in wishes:
+                if answer:
+                    said.pop(ident, None)
+                say(ident, "tile %s %s %s" % (ident, word(on), label))
+                return on
+
+    def level(ident, get, line):
+        """The same of a slider, not while it is being moved"""
+        def settled():
+            return ident not in wishes and time.monotonic() - moved[ident] > 1
+        value = get() if settled() else None
+        with guard:
+            if value is not None and settled():
+                say(ident, line(value))
+
+    def levels():
+        level("brightness", brightness, lambda v: "slider brightness %d 1 %d" % (v, brightness_top()))
+        if sound.acquire(blocking=False):
+            try:
+                level("volume", volume, lambda v: "slider volume %d 0 100" % v)
+                level("mute", muted, lambda on: "mute " + word(on))
+            finally:
+                sound.release()
+
+    def do(ident, value):
+        if ident == "brightness":
+            set_brightness(value)
+        elif ident in ("volume", "mute", "mic"):
+            with sound:
+                {"volume": set_volume, "mute": set_muted, "mic": table["mic"][1]}[ident](value)
+        else:
+            table[ident][1](value)
+        if ident in moved:
+            time.sleep(0.03)            # a finger on a slider wishes a hundred times a second
+
+    def work(ident):
+        """Until what was done is the last wish"""
+        while True:
+            with guard:
+                value = wishes[ident]
+            try:
+                do(ident, value)
+            except Exception:
+                pass
+            with guard:
+                if wishes[ident] == value:
+                    del wishes[ident]
+                    if ident in turns:
+                        turns[ident] += 1       # a look that is under way is old now
+                    break
+        if ident in words and tile(ident, answer=True) == (not value) and gone.is_set():
+            notify(words[ident], "It could not be switched " + word(value))
+
+    def wish(ident, value):
+        with guard:
+            at_work = ident in wishes
+            wishes[ident] = value
+            if ident in moved:
+                moved[ident] = time.monotonic()
+                said.pop(ident, None)
+            else:
+                turns[ident] += 1
+        if not at_work:
+            workers.append(threading.Thread(target=work, args=(ident,)))
+            workers[-1].start()
+
+    def watch(look, pause):
+        def loop():
+            while True:
+                look()
+                if gone.wait(pause()):
+                    return
+        threading.Thread(target=loop, daemon=True).start()
+
+    threading.Thread(target=call, args=("x2-osk", "hide"), daemon=True).start()
+    for ident in words:
+        watch(lambda ident=ident: tile(ident), lambda: PANEL_TILES)
+    watch(levels, lambda: PANEL_LEVELS)
+    say("battery", "battery " + battery_words(hours=False))
+    watch(lambda: say("battery", "battery " + battery_words()), lambda: PANEL_TILES)
+
+    press = {"battery": lambda: open_tab("power"), "lock": lambda: spawn("x2-lock"),
+             "sleep": sleep_now, "settings": lambda: spawn("x2-settings")}
+    for line in lines:
+        what, part, value = (line.split() + ["", "", ""])[:3]
+        if what == "set" and part in words and value in ("on", "off"):
+            if part == "vnc" and value == "on" and not vnc_password_set():
+                open_tab("setup")       # where one is set
+                say("close", "close")
+            else:
+                wish(part, value == "on")
+        elif what == "slide" and part in ("brightness", "volume") and re.fullmatch(r"\d{1,6}", value):
+            least, most = (1, brightness_top()) if part == "brightness" else (0, 100)
+            wish(part, max(least, min(most, int(value))))
+        elif what == "mute" and part in ("on", "off"):
+            wish("mute", part == "on")
+        elif what == "hold" and part in words:
+            open_tab(tabs[part])
+        elif what == "press" and part in press:
+            press[part]()
+    gone.set()
+    for worker in workers:
+        worker.join()
+
+
 # The tabs' names in the size of the rows' text (libadwaita draws them at
 # three quarters of it) under pictures a little larger, and the first group as far below the tabs as the
 # tabs are below the title bar (the page's own margin there is 24).
@@ -1059,7 +1274,7 @@ def describe(row):
 
 # ---- the window -----------------------------------------------------------
 
-def window():
+def window(tab=""):
     # Drawn by the processor, not the GPU: with GTK's OpenGL renderer (the
     # session's GSK_RENDERER) the window died three times on 18 Dec, each a
     # segfault in Mesa's driver (libgallium 26.3.1) while a row was redrawn.
@@ -1067,7 +1282,7 @@ def window():
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gdk, GLib, Gtk, Pango
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
     esc = GLib.markup_escape_text
     updaters = []           # each brings one row up to date
@@ -1563,6 +1778,12 @@ def window():
         if test:
             fold.set_expanded(True)
 
+    stacks = []                 # the window's tabs, once there is one
+
+    def go_to(name):
+        if stacks and stacks[0].get_child_by_name(name):
+            stacks[0].set_visible_child_name(name)
+
     def activate(app):
         win = app.get_active_window()
         if win:
@@ -1581,8 +1802,8 @@ def window():
         win = Adw.ApplicationWindow(application=app, title="Tablet settings")
         win.set_default_size(680, 760)
         # One tab for each group, in a row of their own under the title bar
-        # (which stays free to drag the window by). X2_SETTINGS_TAB names the
-        # tab to open at ("devices"); otherwise the first.
+        # (which stays free to drag the window by). TAB or X2_SETTINGS_TAB names
+        # the tab to open at ("devices"); otherwise the first.
         for name, items in rows():
             page, first, first_quick = Adw.PreferencesPage(), len(updaters), len(quick)
             group = None
@@ -1603,9 +1824,8 @@ def window():
                     updaters.append(lambda made=made, when=WHEN[row[1]]: made.set_visible(when()))
             pages[name.lower()] = updaters[first:], quick[first_quick:]
             stack.add_titled_with_icon(page, name.lower(), name, TABS.get(name, "preferences-system-symbolic"))
-        wanted = os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else "")
-        if wanted and stack.get_child_by_name(wanted):
-            stack.set_visible_child_name(wanted)
+        stacks.append(stack)
+        go_to(tab or os.environ.get("X2_SETTINGS_TAB", "devices" if os.environ.get("X2_SETTINGS_TEST") == "wifi" else ""))
         tabs = Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.NARROW,
                                 halign=Gtk.Align.CENTER, margin_top=10, margin_bottom=0)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1628,6 +1848,13 @@ def window():
 
     app = Adw.Application(application_id="x2.settings")
     app.connect("activate", activate)
+    # A second start finds the window open: it sends the tab there, and ends.
+    action = Gio.SimpleAction.new("tab", GLib.VariantType.new("s"))
+    action.connect("activate", lambda _, name: go_to(name.get_string()))
+    app.add_action(action)
+    app.register(None)
+    if tab and app.get_is_remote():
+        app.activate_action("tab", GLib.Variant("s", tab))
     return app.run([])
 
 
@@ -1635,6 +1862,11 @@ def main():
     args = sys.argv[1:]
     if not args:
         sys.exit(window())
+    if args[0] == "tab" and len(args) == 2 and args[1] in [name.lower() for name in TABS]:
+        sys.exit(window(args[1]))
+    if args == ["panel"]:
+        panel(panel_lines(), lambda line: os.write(1, (line + "\n").encode()))
+        os._exit(0)             # not waiting for a look that is under way
     table = rows()
     if args[0] == "show":
         for name, items in table:

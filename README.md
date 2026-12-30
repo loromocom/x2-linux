@@ -87,7 +87,10 @@ same for Qt and GTK programs.
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/battery-dark.jpg">
   <img src="screenshots/battery-light.jpg" alt="Tablet settings, Power tab with the battery graph (made-up days)">
 </picture><br>Where the battery went, in Tablet settings (made-up days)</td>
-<td width="50%"></td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/quick-dark.jpg">
+  <img src="screenshots/quick-light.jpg" alt="Quick panel (made-up states)">
+</picture><br>Quick panel: tap to switch, hold for the settings (made-up states)</td>
 </tr>
 </table>
 
@@ -119,6 +122,8 @@ Installed and in daily use since 18 December 2026:
   password, the installation, with checks of the start-up image, the services
   and the parts that are our own builds. New on 26 December; the first real
   update through it is still to come.
+- A quick panel behind a button in the bar: brightness, volume, and tiles for
+  Wi-Fi, Bluetooth, microphone, night light and the like.
 - A consistent dark or light look, a night light, a settings window for the
   tablet's own switches, external displays and docks.
 
@@ -141,6 +146,7 @@ few days behind.
 | `panel/`, `appmenu/`, `look/`, `launch-notify/` | The panel as a shelf (own build with fixes, and a check that restarts it), program menus in the title bar, the Qt and GTK look, a sign that a program is starting. |
 | `settings/` | "Tablet settings": the window for the tablet's own switches and the helpers behind them; system updates (`x2-update`), with tests. |
 | `battery/` | Where the battery goes: the analysis and the graphs in Tablet settings, how it is measured, and this tablet's reference figures; with tests. |
+| `quick/` | The quick panel: the window in C, how it speaks with Tablet settings, the time it takes to open; with tests. |
 | `gestures/` | Tests for the edge swipes and the four-finger gestures in `x2-gestures`; the program itself is in `setup-hardware.sh`, step 9. |
 | `charge-cap/`, `awake-log/` | Tests for the battery charge cap and for the screen fields of the awake log; the programs themselves are in `setup-hardware.sh`, steps 5 and 3. |
 | `camera/` | The two cameras: build script for the kernel modules, the module that adds the camera nodes, the loader. |

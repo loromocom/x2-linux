@@ -18,7 +18,7 @@ set -e
 cd "$(dirname "$0")/.."
 sum() {
     git ls-files -co --exclude-standard look panel settings squeekboard labwc appmenu setup-lxqt.sh \
-        battery/x2_battery.py battery/x2_battery_chart.py battery/example.log screenshots/desk.sh screenshots/ptr.py | grep -v test | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cat | shasum | cut -d' ' -f1
+        battery/x2_battery.py battery/x2_battery_chart.py battery/example.log 'quick/*.[ch]' quick/stand-in.py screenshots/desk.sh screenshots/ptr.py | grep -v test | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cat | shasum | cut -d' ' -f1
 }
 if [ "$1" = check ]; then
     if [ "$(sum)" = "$(cat screenshots/taken-from.sha1 2>/dev/null)" ]; then
@@ -32,9 +32,10 @@ new=$(mktemp -d); trap 'rm -rf "$new"' EXIT
 $ssh "$X2_HOST" 'mkdir -p x2-setup/screenshots && cat > x2-setup/screenshots/desk.sh' < screenshots/desk.sh
 $ssh "$X2_HOST" 'cat > x2-setup/screenshots/ptr.py' < screenshots/ptr.py
 $ssh "$X2_HOST" 'cat > x2-setup/screenshots/example.log' < battery/example.log
+$ssh "$X2_HOST" 'cat > x2-setup/screenshots/stand-in.py' < quick/stand-in.py
 $ssh "$X2_HOST" 'sh x2-setup/screenshots/desk.sh dark && sh x2-setup/screenshots/desk.sh light'
 $ssh "$X2_HOST" 'cd x2-setup/screenshots/shots && tar cf - *.png' | tar xf - -C "$new"
-[ "$(ls "$new"/*.png | wc -l)" -eq 30 ] || { echo "not all 30 pictures came; nothing replaced"; exit 1; }
+[ "$(ls "$new"/*.png | wc -l)" -eq 32 ] || { echo "not all 32 pictures came; nothing replaced"; exit 1; }
 for f in "$new"/*.png; do
     sips -s format jpeg -s formatOptions 85 "$f" --out "screenshots/$(basename "$f" .png).jpg" >/dev/null
 done

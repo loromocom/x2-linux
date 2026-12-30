@@ -11,7 +11,8 @@ with the panel stopped, because the panel rewrites panel.conf itself.
   sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
 - panel.conf [taskbar]: icons only, 44 wide, grouped by program.
 - panel.conf [panel1]: hidable=false (no auto-hide), where nothing is chosen yet;
-  and a button for the on-screen keyboard, seen in tablet mode only (x2-osk).
+  a button for the on-screen keyboard, seen in tablet mode only (x2-osk), and one
+  for the quick panel (quick/README.md; not with X2_QUICK=0).
 - lxqt.conf: theme=x2-dark.
 """
 import os, shutil
@@ -191,5 +192,17 @@ else:
                  ("repeat", "true"), ("repeatTimer", "30"),
                  ("click", "/usr/local/bin/x2-osk toggle"), ("tooltip", "On-screen keyboard")):
         setkey(p, "x2keyboard", k, v)
+    # The button of the quick panel, right of the volume: a "custom command" with a
+    # picture of its own and nothing to run for it, so nothing of it is in memory.
+    # Once it is there it stays where it is moved to. (runWithBash is on if it is not
+    # named: a needless start, of a program that a fresh system may not have.)
+    if os.environ.get("X2_QUICK", "1") != "0":
+        if "x2quick" not in plugins:
+            plugins.insert(plugins.index("volume") + 1 if "volume" in plugins else len(plugins), "x2quick")
+            setkey(p, "panel1", "plugins", ", ".join(plugins))
+        for k, v in (("type", "customcommand"), ("alignment", "Right"), ("command", ""),
+                     ("runWithBash", "false"), ("repeat", "false"), ("icon", "view-media-equalizer"), ("text", ""),
+                     ("click", "/usr/local/bin/x2-quick"), ("tooltip", "Quick panel")):
+            setkey(p, "x2quick", k, v)
 setkey(home + "/.config/lxqt/lxqt.conf", "General", "theme", "x2-dark")
 print("ok")

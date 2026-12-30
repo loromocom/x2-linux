@@ -1,7 +1,11 @@
 """ptr.py: a hand on the pointer of the test desktop (wlr virtual pointer over the
 bare Wayland protocol, as panel/menu-crash-driver.py). Coordinates are logical.
 usage: ptr.py click X Y
-       ptr.py top X Y      turn the wheel up there, to the top of a page"""
+       ptr.py right X Y            the right button
+       ptr.py hold X Y SECONDS     the left button, held down
+       ptr.py drag X Y X2 Y2       with the left button down
+       ptr.py move X Y             there, and no button
+       ptr.py top X Y              turn the wheel up there, to the top of a page"""
 import os, socket, struct, sys, time
 W, H = 1329, 886
 
@@ -52,6 +56,15 @@ if sys.argv[1] == "top":
         p.send(5, 3, struct.pack("<IIi", p.now(), 0, -60 * 256))
         p.send(5, 4, b"")
         time.sleep(0.02)
+elif sys.argv[1] == "move":
+    pass
+elif sys.argv[1] == "drag":
+    x2, y2 = float(sys.argv[4]), float(sys.argv[5])
+    p.button(0x110, 1); time.sleep(0.05)
+    for i in range(1, 21):
+        p.move(x + (x2 - x) * i / 20, y + (y2 - y) * i / 20); time.sleep(0.01)
+    time.sleep(0.05); p.button(0x110, 0)
 else:
-    p.button(0x110, 1); time.sleep(0.05); p.button(0x110, 0)
+    b = 0x111 if sys.argv[1] == "right" else 0x110
+    p.button(b, 1); time.sleep(float(sys.argv[4]) if sys.argv[1] == "hold" else 0.05); p.button(b, 0)
 time.sleep(0.15)
