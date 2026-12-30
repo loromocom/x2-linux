@@ -227,3 +227,4 @@ cc -O2 -std=c11 -Wall -Wextra -Werror -Wno-format-truncation -Inl -I"$NL" \
 sudo install -m755 build/labwc "$DEST"
 sudo install -m755 nl/x2-nightlight /usr/local/bin/x2-nightlight
 ls -l "$DEST" /usr/local/bin/x2-nightlight
+sh "$HERE/../install/built.sh" note labwc

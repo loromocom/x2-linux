@@ -6,7 +6,10 @@ with the panel stopped, because the panel rewrites panel.conf itself.
   theme with the panel part of lxqt-panel.qss rewritten: the greys of the
   labwc title bars, flat buttons, a wider menu button, a line under running
   programs (bright under the one in front), the same mark on the desktop
-  switcher for the desktop in view.
+  switcher for the desktop in view. The icons at the right end (tray, removable
+  media, volume, keyboard button, quick panel) have room between them for a
+  finger: 37 pixels from one to the next at 26-pixel icons, where the theme has
+  29. Quick launch has 45, which took too much of the bar there (owner, 30 Dec).
   Colours with transparency must be written rgba(r, g, b, a): Qt style
   sheets read #ffffff20 as #AARRGGBB, which is opaque yellow.
 - panel.conf [taskbar]: icons only, 44 wide, grouped by program.
@@ -15,7 +18,7 @@ with the panel stopped, because the panel rewrites panel.conf itself.
   for the quick panel (quick/README.md; not with X2_QUICK=0).
 - lxqt.conf: theme=x2-dark.
 """
-import os, shutil
+import os, re, shutil
 home = os.path.expanduser("~")
 src = "/usr/share/lxqt/themes/Leech"
 dst = home + "/.local/share/lxqt/themes/x2-dark"
@@ -67,11 +70,15 @@ shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
 }
 
 /* Shelf: quick launch and running programs look alike; a line under a
-   button marks a running program, brighter for the one in front. */
+   button marks a running program, brighter for the one in front. The icons at
+   the right are the same with half the room at their sides. (#Custom: a "custom
+   command", so the keyboard button and the quick panel's. The panel names each
+   part after its kind; #CustomButton, the name in its source, is gone by then.) */
 #QuickLaunch QToolButton,
 #TaskBar QToolButton,
 #DesktopSwitch QToolButton,
-#CustomButton {
+#StatusNotifier QToolButton,
+#LXQtMount, #Volume, #Custom {
     color: #e1e6e6;
     background: transparent;
     border: none;
@@ -80,15 +87,22 @@ shelf = '''/* Start menu button: as wide as a shelf icon, not a sliver. */
     margin: 3px 2px 2px 2px;
     padding: 2px 6px;
 }
+#StatusNotifier QToolButton,
+#LXQtMount, #Volume, #Custom {
+    margin: 3px 1px 2px 1px;
+    padding: 2px 3px;
+}
 #TaskBar QToolButton { border-bottom: 2px solid #707070; }
 
 #QuickLaunch QToolButton:hover,
 #TaskBar QToolButton:hover,
 #DesktopSwitch QToolButton:hover,
-#CustomButton:hover { background: rgba(255, 255, 255, 32); }
+#StatusNotifier QToolButton:hover,
+#LXQtMount:hover, #Volume:hover, #Custom:hover { background: rgba(255, 255, 255, 32); }
 
 #QuickLaunch QToolButton:pressed,
-#CustomButton:pressed { background: rgba(255, 255, 255, 53); }
+#StatusNotifier QToolButton:pressed,
+#LXQtMount:pressed, #Volume:pressed, #Custom:pressed { background: rgba(255, 255, 255, 53); }
 
 #TaskBar QToolButton:on,
 #TaskBar QToolButton:pressed,
@@ -124,6 +138,9 @@ rest = rest[:e] + """#WorldClock:hover {
 }
 
 """ + rest[f:]
+# Leech's own rule for the tray's icons, without room at their sides, comes later in
+# the file and would win over the one above.
+rest = re.sub(r"#StatusNotifierPlugin QToolButton \{[^}]*\}\n?", "", rest)
 open(dst + "/lxqt-panel.qss", "w").write(head + panel + q[b:c] + shelf + rest)
 
 def getkey(path, section, key):

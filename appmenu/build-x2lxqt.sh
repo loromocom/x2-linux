@@ -33,3 +33,4 @@ cmake -S "lxqt-qtplugin-$VER" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release >buil
 cmake --build build >>build.log 2>&1 || { tail -40 build.log; exit 1; }
 sudo install -m755 build/src/libqtx2lxqt.so "$DEST"
 ls -l "$DEST"
+sh "$HERE/../install/built.sh" note appmenu

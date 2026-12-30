@@ -137,7 +137,7 @@ few days behind.
 
 | Path | Purpose |
 | --- | --- |
-| `install.sh` | The whole setup on a fresh Nura: checks the tablet, asks about the optional parts, runs the two scripts below, lists what did not work. Tests in `install/`. |
+| `install.sh` | The whole setup on a fresh Nura: checks the tablet, asks about the optional parts, runs the two scripts below, lists what did not work. Run again from a newer copy, it brings the tablet up to date. In `install/`: its tests, and `built.sh`, which tells whether one of our own builds has to be made again. |
 | `setup-hardware.sh` | System side: packages, trackpad fix, charge cap, lid and tablet-mode service, sleep hooks, power saving. Run on the tablet. |
 | `setup-lxqt.sh` | Desktop side: the LXQt on labwc session, display, keys, rotation, on-screen keyboard, lock screen, look. Run on the tablet as the normal user. |
 | `PLAN.md` | The plan, phase by phase, with ground rules, backlog and what is open. |
@@ -211,9 +211,9 @@ the cameras' colours.
 
 If a step fails, the installer stops, names it and says where the full output
 is; run it again once that is mended. If one of the builds (panel, window
-manager, program menus, cameras) fails, it goes on, the packaged program stays in
-use, and the end of the output lists it. That happens when Nura has moved to a
-newer version than the one a patch was made for.
+manager, program menus, quick panel, cameras) fails, it goes on, the packaged
+program stays in use, and the end of the output lists it. That happens when Nura
+has moved to a newer version than the one a patch was made for.
 
 **Tested once from start to end** (27 December 2026), on a fresh, unencrypted Nura
 started from an SD card: desktop, Wi-Fi, touch, trackpad, turning the screen,
@@ -221,9 +221,15 @@ both cameras and sound work. It stopped once on the way and showed some smaller
 faults; the mends are in the scripts but have not been through a fresh install
 themselves. Not tried there: the encrypted install to the internal storage, sleep,
 hibernation and the fingerprint reader; those are in daily use or testing on the
-tablet this was made on. Reports are welcome.
+tablet this was made on. What came after that day (swipes from the edges and four
+fingers, the battery graphs, the quick panel) has not been through a fresh install
+either; on 30 December the files the scripts write were compared with those on that
+tablet, and nothing of these parts is missing from the scripts. Reports are welcome.
 
 Running it again is safe but brings the desktop's settings back to the ones here.
+It is also the way to a newer state: `git pull`, then `sh install.sh`. Our own builds
+(panel, window manager, program menus, quick panel) are made again only if their
+sources have changed, or once if they were made before 30 December 2026.
 To run the two scripts by themselves: `sudo mkdir -p /usr/local/sbin`,
 `sh setup-lxqt.sh`, then `sh setup-hardware.sh`. Without `install.sh` in front,
 hibernation (on an encrypted system), Tailscale and the `agent` account are on

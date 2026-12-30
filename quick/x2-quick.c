@@ -37,6 +37,11 @@
 
 #define SIDE 8          /* space to the screen's edge and to the panel */
 #define PANEL 42        /* height of lxqt-panel, if its file does not say */
+/* Pictures; the words are in the system's font size, as in the bar and Tablet settings.
+ * The size of the tiles and buttons does not follow from either: css, below. */
+#define TILE_ICON 20
+#define SLIDER_ICON 20
+#define FOOT_ICON 16
 #define DOUBLE_TAP 0.5  /* seconds after the start in which a second tap is no new wish */
 #define IDLE 120        /* seconds without a touch after which it closes: its child looks
 			 * at the levels four times a second as long as it is open */
@@ -89,13 +94,12 @@ static const char css[] =
 	".card button:focus-visible, .card scale:focus-visible {"
 	"  outline: 2px solid #3584e4; outline-offset: -2px; border-radius: 10px; }"
 	".card button.tile:focus-visible { outline-color: #ffffff; border-radius: 14px; }"
-	".card button.tile { background: #45454b; border-radius: 14px; min-height: 76px;"
-	"  font-size: 1.1em; }"
+	".card button.tile { background: #45454b; border-radius: 14px; min-height: 76px; }"
 	".card button.tile.on { background: #3584e4; color: #ffffff; }"
 	".card button.tile.busy { opacity: 0.5; }"
 	".card button.speaker { border-radius: 10px; }"
 	".card button.foot { border-radius: 10px; min-height: 52px; min-width: 52px;"
-	"  padding: 0 8px; font-size: 1.05em; }"
+	"  padding: 0 8px; }"
 	".card button:active { filter: brightness(1.2); }"
 	".card scale { padding: 0 12px; min-height: 48px; }"
 	".card scale trough { background: #55555c; border: none; box-shadow: none;"
@@ -731,12 +735,12 @@ static GtkWidget *contents(void)
 
 	for (size_t i = 0; i < G_N_ELEMENTS(sliders); i++) {
 		GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-		GtkWidget *head = picture_of(sliders[i].icon, 22);
+		GtkWidget *head = picture_of(sliders[i].icon, SLIDER_ICON);
 		if (i == 1) {
 			GtkWidget *both = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 			gtk_widget_set_halign(both, GTK_ALIGN_CENTER);
 			speaker_icons[0] = head;
-			speaker_icons[1] = picture_of("audio-volume-muted", 22);
+			speaker_icons[1] = picture_of("audio-volume-muted", SLIDER_ICON);
 			gtk_box_append(GTK_BOX(both), speaker_icons[0]);
 			gtk_box_append(GTK_BOX(both), speaker_icons[1]);
 			show_mute(false);
@@ -769,7 +773,7 @@ static GtkWidget *contents(void)
 	gtk_widget_set_margin_top(grid, 8);
 	gtk_widget_set_margin_bottom(grid, 8);
 	for (int i = 0; i < (int)G_N_ELEMENTS(tiles); i++) {
-		gtk_grid_attach(GTK_GRID(grid), button(&tiles[i], "tile", 24), i % 3, i / 3, 1, 1);
+		gtk_grid_attach(GTK_GRID(grid), button(&tiles[i], "tile", TILE_ICON), i % 3, i / 3, 1, 1);
 		gtk_widget_add_css_class(tiles[i].widget, "busy");
 		listen_to_tile(&tiles[i]);
 	}
@@ -777,7 +781,7 @@ static GtkWidget *contents(void)
 
 	GtkWidget *foot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	for (size_t i = 0; i < G_N_ELEMENTS(bottom); i++) {
-		gtk_box_append(GTK_BOX(foot), button(&bottom[i], "foot", 18));
+		gtk_box_append(GTK_BOX(foot), button(&bottom[i], "foot", FOOT_ICON));
 		g_signal_connect(bottom[i].widget, "clicked", G_CALLBACK(foot_clicked), &bottom[i]);
 	}
 	gtk_widget_set_hexpand(bottom[0].widget, TRUE);

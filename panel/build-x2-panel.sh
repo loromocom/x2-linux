@@ -98,3 +98,4 @@ sudo mkdir -p "$MDIR"
 sudo install -m755 "$mlib" "$MDIR/$MLIB"
 sudo install -m755 build/panel/lxqt-panel "$DEST"
 ls -l "$DEST" "$MDIR/$MLIB"
+sh "$HERE/../install/built.sh" note panel

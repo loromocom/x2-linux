@@ -1626,6 +1626,11 @@ echo "== 8e. program menus in the title bar button (skip with X2_APPMENU=0)"
 # Firefox and GTK programs are not affected: their button shows "(No menus)".
 # The plugin is built once (the build needs the network and about 3.5 GB of
 # temporary packages); X2_APPMENU_REBUILD=1 builds it again.
+# The same goes for our panel, labwc and quick panel (steps 8h, 8i, 8n). Until 30 Dec
+# 2026 they were left alone once they were there, so a second run of this script kept
+# an old labwc without its newer patches. Now each build notes what it was made from,
+# and one whose sources have changed since, or that has no such note, is built again.
+x2_built() { [ ! -e "$here/install/built.sh" ] || sh "$here/install/built.sh" check "$1"; }
 x2_plugin=/usr/lib/qt6/plugins/platformthemes/libqtx2lxqt.so
 x2_appmenu=on
 if [ "${X2_APPMENU:-1}" = 0 ]; then
@@ -1633,7 +1638,7 @@ if [ "${X2_APPMENU:-1}" = 0 ]; then
 elif [ ! -e "$here/appmenu/x2-appmenu" ]; then
     echo "   appmenu/ folder not found next to this script" >&2
     x2_appmenu=off
-elif [ ! -e "$x2_plugin" ] || [ "${X2_APPMENU_REBUILD:-0}" = 1 ]; then
+elif [ ! -e "$x2_plugin" ] || [ "${X2_APPMENU_REBUILD:-0}" = 1 ] || ! x2_built appmenu; then
     sh "$here/appmenu/build-x2lxqt.sh" || echo "   the x2lxqt plugin was NOT built (see above)" >&2
     [ -e "$x2_plugin" ] || x2_appmenu=off
 fi
@@ -1725,14 +1730,16 @@ echo "== 8h. our own build of the panel, with fixes (skip with X2_PANEL_FIX=0)"
 # brought back by finger. panel/build-x2-panel.sh builds lxqt-panel with both
 # fixes (x2-gestures asks this build to show the panel) and installs it as /usr/local/bin/lxqt-panel, which the session finds
 # before the packaged /usr/bin/lxqt-panel. Built once (about 3.5 GB of
-# temporary packages); X2_PANEL_FIX_REBUILD=1 builds it again. Since 23 Dec 2026
+# temporary packages), and again when a patch has changed (x2_built, step 8e);
+# X2_PANEL_FIX_REBUILD=1 builds it again in any case. Since 23 Dec 2026
 # it brings its own copy of the tray-menu library in /usr/local/lib/x2-panel:
 # with the packaged one the panel crashed on a tap on a network while the
 # Wi-Fi menu was being read again (the two panel/dbusmenu-*.patch). It is for
 # lxqt-panel 2.4.0 only and does not follow upgrades: after a panel upgrade
 # delete /usr/local/bin/lxqt-panel, or the old program keeps running.
 if [ "${X2_PANEL_FIX:-1}" != 0 ] && [ -e "$here/panel/build-x2-panel.sh" ]; then
-    if [ ! -e /usr/local/bin/lxqt-panel ] || [ ! -e /usr/local/lib/x2-panel/libdbusmenu-lxqt.so.0 ] || [ "${X2_PANEL_FIX_REBUILD:-0}" = 1 ]; then
+    if [ ! -e /usr/local/bin/lxqt-panel ] || [ ! -e /usr/local/lib/x2-panel/libdbusmenu-lxqt.so.0 ] ||
+            [ "${X2_PANEL_FIX_REBUILD:-0}" = 1 ] || ! x2_built panel; then
         sh "$here/panel/build-x2-panel.sh" || echo "   the fixed panel was NOT built; the packaged one stays in use" >&2
     fi
 else
@@ -1757,13 +1764,14 @@ echo "== 8i. labwc's own build: touch fixes, night light (skip with X2_LABWC_FIX
 # 2026 with labwc/edge-swipe.patch: swipes from the screen's edges that the
 # program under the finger does not get, and the panel and the on-screen keyboard
 # over a fullscreen window (what the swipes do: x2-gestures, setup-hardware.sh).
-# Built once (about 640 MB of temporary packages, a minute or two);
+# Built once (about 640 MB of temporary packages, a minute or two), and again when
+# a patch has changed or a new one has come (x2_built, step 8e);
 # X2_LABWC_FIX_REBUILD=1 builds it again. Takes effect at the next login.
 # Back to the packaged labwc: sudo rm /usr/local/bin/labwc
 if [ "${X2_LABWC_FIX:-1}" != 0 ] && [ -e "$here/labwc/build-x2-labwc.sh" ]; then
     # x2-nightlight missing: a build from before the night light (20 Dec 2026).
     if [ ! -e /usr/local/bin/labwc ] || [ ! -e /usr/local/bin/x2-nightlight ] ||
-            [ "${X2_LABWC_FIX_REBUILD:-0}" = 1 ]; then
+            [ "${X2_LABWC_FIX_REBUILD:-0}" = 1 ] || ! x2_built labwc; then
         sh "$here/labwc/build-x2-labwc.sh" || echo "   the fixed labwc was NOT built; the packaged one stays in use" >&2
     fi
 else
@@ -1935,14 +1943,16 @@ echo "== 8n. the quick panel: tiles and sliders behind a button in the panel (sk
 # x2-quick (quick/, with its README.md): a window that the button beside the volume
 # opens (step 8g adds the button); the switches in it are those of x2-settings
 # (step 8j). Nothing of it runs while it is closed. Built once, with about 100
-# temporary packages (600 MB) and gtk4-layer-shell, which stays (137 KiB);
+# temporary packages (600 MB) and gtk4-layer-shell, which stays (137 KiB), and
+# again when its source has changed (x2_built, step 8e);
 # X2_QUICK_REBUILD=1 builds it again. If GTK is updated to a new major version,
 # build it again too.
 # To take it out: right-click the button, "Remove"; sudo rm /usr/local/bin/x2-quick
-# /usr/local/libexec/x2-quick-child; sudo apk del gtk4-layer-shell; and X2_QUICK=0
+# /usr/local/libexec/x2-quick-child; sudo apk del gtk4-layer-shell adwaita-icon-theme
+# (the second stays while Xournal++ needs it); and X2_QUICK=0
 # from then on.
 if [ "${X2_QUICK:-1}" != 0 ] && [ -e "$here/quick/build-x2-quick.sh" ]; then
-    if [ ! -e /usr/local/bin/x2-quick ] || [ "${X2_QUICK_REBUILD:-0}" = 1 ]; then
+    if [ ! -e /usr/local/bin/x2-quick ] || [ "${X2_QUICK_REBUILD:-0}" = 1 ] || ! x2_built quick; then
         sh "$here/quick/build-x2-quick.sh" || echo "   the quick panel was NOT built; its button does nothing. Again: sh quick/build-x2-quick.sh" >&2
     fi
     # x2-settings once more, under a name of its own: x2-launch-notify (step 8f) takes

@@ -19,7 +19,8 @@ fresh() {       # a fresh made-up tablet and a repository with stand-in scripts
     : > "$W/root/usr/share/zoneinfo/Europe/Berlin"
     cp "$SRC/install.sh" "$W/repo/"
     for d in appmenu battery camera fingerprint hibernate idle labwc launch-notify look mdview \
-            nightlight panel quick settings squeekboard vnc; do mkdir "$W/repo/$d"; done
+            nightlight panel quick settings squeekboard vnc install; do mkdir "$W/repo/$d"; done
+    : > "$W/repo/install/built.sh"
     printf '%s\n' '#!/bin/sh' 'echo "sudo $*" >> "$W/calls"' '[ "$1" = apk ] && [ -e "$W/no-network" ] && exit 1' 'exit 0' > "$W/bin/sudo"
     printf '%s\n' '#!/bin/sh' 'echo "Filesystem 1024-blocks Used Available Capacity Mounted"' 'echo "x $(($(cat "$W/total") * 1048576)) 1 $(($(cat "$W/free") * 1048576)) 1% /"' > "$W/bin/df"
     printf '%s\n' '#!/bin/sh' 'case "$1" in -u) cat "$W/uid" ;; *) echo user ;; esac' > "$W/bin/id"

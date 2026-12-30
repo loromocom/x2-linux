@@ -3,7 +3,8 @@
 # Chromebook x2 11 (google-coachz). Run ON THE TABLET as the normal user, from a
 # copy of this repository, with the network up and the charger connected:
 #
-#     sh install.sh          ask, then install; safe to run again
+#     sh install.sh          ask, then install; safe to run again, and the way to bring a
+#                            tablet set up earlier to the state of a newer copy
 #     sh install.sh check    look only: is this tablet ready, what would be chosen
 #
 # It checks the tablet, asks about the parts not everybody wants, runs
@@ -28,7 +29,7 @@ ME=$(id -un)
 
 case "$MODE_ARG" in
     install|check) ;;
-    *) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 
 bad=0
@@ -80,7 +81,7 @@ else
 fi
 
 missing=
-for f in setup-hardware.sh setup-lxqt.sh appmenu battery camera fingerprint hibernate idle labwc \
+for f in setup-hardware.sh setup-lxqt.sh install/built.sh appmenu battery camera fingerprint hibernate idle labwc \
         launch-notify look mdview nightlight panel quick settings squeekboard vnc; do
     [ -e "$HERE/$f" ] || missing="$missing $f"
 done

@@ -27,8 +27,9 @@ be put in both places. The button is a part of lxqt-panel
 (`setup-hardware.sh`, step 9): a held finger in it is left to the tile, and a swipe from
 a side closes it.
 
-Installed by `setup-lxqt.sh`, step 8n; `X2_QUICK=0` leaves it out, `X2_QUICK_REBUILD=1`
-builds it again. To take it out: the comment at that step.
+Installed by `setup-lxqt.sh`, step 8n; `X2_QUICK=0` leaves it out. A later run builds it
+again when its source has changed (`install/built.sh`), or with `X2_QUICK_REBUILD=1`.
+To take it out: the comment at that step.
 
 ## The window
 
@@ -37,6 +38,12 @@ bottom right. That way a tap beside the panel comes to it, closes it and reaches
 else, with any window manager. Its surface is called `x2-quick`; a surface called
 "launcher" would be dimmed around by our labwc (`labwc/dim-outside.patch`), which the
 owner did not want here.
+
+Its words have the system's font size, as in the bar and in Tablet settings, and the
+pictures go with them: 20 pixels in the tiles and beside the sliders, 16 in the bottom
+line (`TILE_ICON` and the two after it). The size of the tiles and buttons is set apart
+from that, for fingers. The pictures are outlines from the package
+`adwaita-icon-theme`; without it the words stand alone.
 
 ## The lines between the two programs
 
