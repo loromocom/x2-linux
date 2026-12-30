@@ -3225,3 +3225,7 @@ Read only, from `/var/log/x2-sleep.log`.
 - **"Opening Tablet settings…" came up at every opening of the panel** (owner, after the restart) and stayed for its 10 s, as no window followed: `x2-launch-notify` watches `/usr/local/bin/x2-settings`, which the panel's child was. The child is the same file under a name of its own now, `/usr/local/libexec/x2-quick-child` (step 8n). The notice also comes up again where it should: when a held tile or "Settings" opens the window. Installed 00:21Z, `x2-quick` with it; before: `third/` in the backup folder. The owner's test passed: no notice any more.
 - **Build packages off again:** one package more than before, `gtk4-layer-shell`; the panel starts without them.
 - **The first `stop` line** in the sleep log came at the shutdown of this restart (00:15:45Z), `start` at 00:16:49Z: the open item of the entry above is done.
+
+### An old picture taken out (30 Dec)
+
+- `settings/x2-settings.png` removed: Tablet settings as it looked on 17 Dec. The present pictures are in `screenshots/`.
