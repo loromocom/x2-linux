@@ -58,6 +58,11 @@ case "$1" in
 -P)    exec /usr/bin/pkill "$@" ;;
 esac
 """
+# Keeps the command it is to run when the time is up, and waits to be ended.
+SWAYIDLE = r"""#!/bin/sh
+printf '%s\n' "$3" > $D/after-15
+exec sleep 30
+"""
 CONF = "[General]\nenableIdlenessWatcher=true\n" \
        "monitorIdlenessACTime=@Variant(\\0\\0\\0\\xf\\0\\x1\\xd4\\xc0)\n" \
        "monitorIdlenessBatteryTime=@Variant(\\0\\0\\0\\xf\\0\\0\\xea" + "`" + ")\n"
@@ -99,6 +104,7 @@ class Scratch(unittest.TestCase):
     def program(self, name, text):
         for real, ours in (("/run/x2-gestures/ctl", "/ctl"), ("/run/x2-switchd/state", "/switches"),
                            ("/sys/class/power_supply", "/power"), ("/run/x2-fp-wake", "/fp-wake"),
+                           ("/run/x2-last-resume", "/last-resume"), ("/sys/class/drm", "/drm"),
                            ("/proc/", "/proc/")):
             text = text.replace(real, self.dir + ours)
         self.put(name, text)
@@ -291,15 +297,80 @@ class DisplayOff(Scratch):
         self.assertIsNone(other.poll())
 
 
+def lock_program():
+    with open(os.path.join(REPO, "setup-lxqt.sh")) as f:
+        text = f.read()
+    start = text.index("\n", text.index("sudo tee /usr/local/bin/x2-lock >/dev/null <<'EOF'")) + 1
+    return text[start:text.index("\nEOF\n", start) + 1]
+
+
+class UnansweredWake(Scratch):
+    """Back to sleep when nothing was touched for 15 s after a wake. The time
+    stands still with the session, so one begun before a hibernation can end in
+    the second after it (log.md, 2 Jan 2027)."""
+
+    def setUp(self):
+        super().setUp()
+        self.program("bin/x2-lock", lock_program())
+        self.program("bin/systemctl", "#!/bin/sh\necho \"systemctl $*\" >> $D/calls\n")
+        self.program("bin/swayidle", SWAYIDLE)
+        self.put("power/charger/online", "0")
+        self.addCleanup(self.end)
+
+    def end(self):
+        os.kill(int(self.get("x2-lock-resleep.pid")), signal.SIGKILL)
+
+    def resumed(self, seconds):
+        """What the sleep hook notes at a resume, so many seconds from now."""
+        self.put("last-resume", "%d\n" % (time.time() + seconds))
+
+    def run_(self, *command):
+        subprocess.run(command, env=self.env, timeout=10, check=True, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def wake(self):
+        """A watch begins; returns what it will run when the time is up."""
+        self.put("after-15", "")
+        self.run_(self.dir + "/bin/x2-lock", "wake-idle")
+        self.assertTrue(self.until(lambda: self.get("after-15").endswith("\n")))
+        return self.get("after-15")
+
+    def time_is_up(self, command):
+        self.run_("sh", "-c", command)
+        return self.calls("systemctl")
+
+    def test_sleeps_again_after_the_wake(self):
+        self.resumed(-1)
+        self.assertEqual(self.time_is_up(self.wake()), ["systemctl suspend"])
+
+    def test_sleeps_again_when_it_began_in_the_second_of_the_resume(self):
+        watch = self.wake()
+        self.put("last-resume", watch.split()[-1] + "\n")
+        self.assertEqual(self.time_is_up(watch), ["systemctl suspend"])
+
+    def test_sleeps_again_without_a_record_of_the_resume(self):
+        self.assertEqual(self.time_is_up(self.wake()), ["systemctl suspend"])
+
+    def test_time_from_before_a_hibernation_does_nothing(self):
+        watch = self.wake()
+        self.resumed(5)
+        self.assertEqual(self.time_is_up(watch), [])
+
+    def test_time_from_before_it_does_nothing_beside_a_new_one(self):
+        old = self.wake()
+        time.sleep(1.1)
+        self.resumed(0)
+        new = self.wake()
+        self.assertEqual(self.time_is_up(old), [])
+        self.assertEqual(self.time_is_up(new), ["systemctl suspend"])
+
+
 class Locked(Scratch):
     """The lock screen has the reader; its display may be off as well."""
 
     def setUp(self):
         super().setUp()
-        with open(os.path.join(REPO, "setup-lxqt.sh")) as f:
-            text = f.read()
-        start = text.index("\n", text.index("sudo tee /usr/local/bin/x2-lock >/dev/null <<'EOF'")) + 1
-        self.program("bin/x2-lock", text[start:text.index("\nEOF\n", start) + 1])
+        self.program("bin/x2-lock", lock_program())
         self.program("bin/swaylock", SWAYLOCK)
         self.program("bin/pkill", PKILL)
         self.program("bin/x2-idle", "#!/bin/sh\necho \"x2-idle $*\" >> $D/calls\n")

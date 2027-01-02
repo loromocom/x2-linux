@@ -625,6 +625,13 @@ batt() { echo "charge_uAh=$(cat $BAT/charge_now 2>/dev/null) current_uA=$(cat $B
 # nothing has been touched or typed for 15 seconds. Any input starts the 15
 # seconds again. On battery only, and not with a second screen attached.
 # "x2-lock resleep off" turns it off.
+# The 15 seconds stand still while the session is frozen. Begun when the clock
+# woke the tablet only to hibernate, they ended in the second after the next
+# start, and the tablet went to sleep again (2 Jan 2027). So each watch is
+# given the time it began, and does nothing if there was a resume since; that
+# one has a watch of its own. RESUMED is written by the sleep hook
+# (setup-hardware.sh, step 3) at every resume.
+RESUMED=/run/x2-last-resume
 RSPID="${XDG_RUNTIME_DIR:-/tmp}/x2-lock-resleep.pid"
 rs_kill() { # ends the 15-second watch, if one is running
     old=$(cat "$RSPID" 2>/dev/null)
@@ -637,10 +644,11 @@ case "$1" in
     wake-idle)
         rs_kill
         [ -e "$DIR/no-resleep" ] && exit 0
-        swayidle timeout 15 'x2-lock wake-idle-sleep' >/dev/null 2>&1 &
+        swayidle timeout 15 "x2-lock wake-idle-sleep $(date +%s)" >/dev/null 2>&1 &
         echo $! > "$RSPID"
         exit 0 ;;
     wake-idle-sleep)
+        [ "$(cat "$RESUMED" 2>/dev/null)" -gt "$2" ] 2>/dev/null && exit 0
         for d in /sys/class/power_supply/*; do
             [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && continue
             [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && exit 0

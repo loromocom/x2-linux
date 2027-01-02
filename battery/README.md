@@ -120,11 +120,13 @@ in how busy the processor was.
 | --- | --- | --- | --- |
 | Cover attached and unpowered in sleep (as it is now) | 12.1 mA, 95 to 101 mW, 8.6% a day | 23 to 26 Dec | 7 sleeps of 3 h or more, 56.9 h |
 | Cover detached | 12.7 mA | 17 Dec | one sleep, 90 min |
+| Cover detached at the start, attached and unpowered at the end | 12.7 mA, 97 mW, 8.9% a day | 31 Dec | one sleep of 24 h, 305 mAh |
 | Cover attached and powered (before 18 Dec) | 13 to 17 mA; twice 18 and 22 | 16 to 18 Dec | eight sleeps |
 | Pen docked and charging | about 85 mA | 18 Dec | one sleep, 6 min |
 | One docking of the pen | about 23 mAh in all | 18 Dec | two sleeps; a full pen then costs nothing to be seen |
 | Fingerprint reader armed against not | no difference | 16 Dec | two sleeps of 1 h 26 min, 24 mAh each |
 | Tailscale connected | no difference | 25 Dec | long sleeps with it and without |
+| Hibernated | 9 mAh in all, with writing and start | 1 to 2 Jan 2027 | one of 32 h 37 min; 7 mAh for one of 17 min (22 Dec), 6 for one of 3 min (2 Jan), so next to nothing while off |
 
 ### What the battery holds
 
@@ -134,5 +136,6 @@ in how busy the processor was.
 | 22 Dec 2026 | 3322 mAh | 79.5% | 169 |
 | 23 Dec 2026 | 3390 mAh | 81.1% | 169 |
 | 26 Dec 2026 | 3382 mAh | 80.9% | 170 |
+| 2 Jan 2027 | 3437 mAh | 82.2% | 171 |
 
-The gauge moves by about 1% either way by itself: no loss can be seen in this time.
+The gauge moves by up to 2% either way by itself: no loss can be seen in this time.
